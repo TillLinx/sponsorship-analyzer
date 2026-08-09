@@ -1,0 +1,10 @@
+.vercel
+node_modules/
+dist/
+output/
+vite-dev.*.log
+*.log
+.env
+.env.local
+.env.*.local
+*.local

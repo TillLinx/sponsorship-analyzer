@@ -1,0 +1,108 @@
+:root {
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f7fb;
+  --color-background-info: #e8f2ff;
+  --color-background-success: #e9f8ef;
+  --color-background-warning: #fff4de;
+  --color-background-danger: #ffecec;
+  --color-text-primary: #172033;
+  --color-text-secondary: #5a667a;
+  --color-text-tertiary: #8a94a6;
+  --color-text-info: #1167c4;
+  --color-text-success: #157a3e;
+  --color-text-warning: #a36100;
+  --color-text-danger: #b42318;
+  --color-border-secondary: #cdd6e5;
+  --color-border-tertiary: #e2e8f0;
+  --color-border-info: #a8cdf8;
+  --color-border-success: #a9dfbf;
+  --color-border-warning: #f4cf8b;
+  --color-border-danger: #f3aaa3;
+  --border-radius-md: 8px;
+  --border-radius-lg: 12px;
+  color: var(--color-text-primary);
+  background: var(--color-background-primary);
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+input {
+  min-height: 42px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 12px;
+  background: var(--color-background-primary);
+  color: var(--color-text-primary);
+  outline: none;
+  padding: 0 0.8rem;
+}
+
+input:focus {
+  border-color: var(--color-border-info);
+  box-shadow: 0 0 0 3px rgba(17, 103, 196, 0.12);
+}
+
+button {
+  min-height: 42px;
+  border: 1px solid var(--color-border-info);
+  border-radius: 12px;
+  background: #1769d4;
+  color: #ffffff;
+  padding: 0 1rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  line-height: 1;
+}
+
+button:hover:not(:disabled) {
+  background: #1259b8;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.icon-button,
+.favorite-delete {
+  min-height: 0;
+  border-color: var(--color-border-tertiary);
+  background: var(--color-background-primary);
+  color: var(--color-text-secondary);
+}
+
+.icon-button:hover,
+.favorite-delete:hover {
+  background: var(--color-background-secondary);
+  color: var(--color-text-primary);
+}
+
+.favorite-active:hover {
+  background: var(--color-background-warning);
+  color: var(--color-text-warning);
+}
