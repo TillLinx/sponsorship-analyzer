@@ -1,281 +1,544 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "./src/icons.jsx";
 
-const TYPE_COLORS = {
-  融资: { bg: "var(--color-background-info)", color: "var(--color-text-info)" },
-  人事: { bg: "var(--color-background-success)", color: "var(--color-text-success)" },
-  品牌: { bg: "var(--color-background-secondary)", color: "var(--color-text-primary)" },
-  产品: { bg: "var(--color-background-warning)", color: "var(--color-text-warning)" },
+const PROFILE_KEY = "sponsorship-analyzer:profile";
+const COOPERATED_KEY = "sponsorship-analyzer:cooperated";
+const ACCESS_KEY = "sponsorship-analyzer:access-code";
+
+const EMPTY_PROFILE = {
+  name: "",
+  type: "",
+  city: "",
+  schedule: "",
+  audience: "",
+  scale: "",
+  rights: "",
+  exclusives: [],
 };
 
-const FAVORITES_KEY = "sponsorship-analyzer:favorites";
+const TIER_ORDER = ["值得接触", "观察", "排除", "证据不足"];
+
+const TIER_STYLES = {
+  值得接触: { background: "var(--color-background-success)", border: "var(--color-border-success)", color: "var(--color-text-success)" },
+  观察: { background: "var(--color-background-warning)", border: "var(--color-border-warning)", color: "var(--color-text-warning)" },
+  排除: { background: "var(--color-background-danger)", border: "var(--color-border-danger)", color: "var(--color-text-danger)" },
+  证据不足: { background: "var(--color-background-secondary)", border: "var(--color-border-secondary)", color: "var(--color-text-secondary)" },
+};
+
+const ERROR_HINTS = {
+  invalid_input: "输入有误，请检查后重试。",
+  unauthorized: "访问码无效，请在页面顶部重新输入访问码。",
+  rate_limited: "请求过于频繁，请一分钟后再试。",
+  model_timeout: "模型响应超时，请稍后重试；已抓到的证据仍然有效。",
+  model_failed: "模型调用失败，请稍后重试；已抓到的证据仍然有效。",
+  missing_key: "服务端未配置模型密钥，请联系工具提供者。",
+  network: "网络请求失败，请检查网络后重试。",
+  timeout: "请求超时，请重试。",
+};
 
 const OUTREACH_ITEMS = [
-  { key: "wechat", label: "微信", icon: "ti-brand-wechat" },
-  { key: "email", label: "邮件", icon: "ti-mail" },
-  { key: "referral", label: "转介绍", icon: "ti-user-plus" },
+  ["wechat", "微信开场白"],
+  ["emailSubject", "邮件标题"],
+  ["emailBody", "邮件正文"],
+  ["referral", "转介绍话术"],
 ];
 
-function scoreStyle(s) {
-  if (s >= 8) return { bg: "var(--color-background-success)", border: "var(--color-border-success)", text: "var(--color-text-success)" };
-  if (s >= 5) return { bg: "var(--color-background-warning)", border: "var(--color-border-warning)", text: "var(--color-text-warning)" };
-  return { bg: "var(--color-background-danger)", border: "var(--color-border-danger)", text: "var(--color-text-danger)" };
-}
+const PROFILE_FIELDS = [
+  { key: "name", label: "项目名（必填）", placeholder: "例如：XX 电子音乐节", maxLength: 60 },
+  { key: "type", label: "类型", placeholder: "音乐节 / 演出 / 赛事 / 内容 IP", maxLength: 40 },
+  { key: "city", label: "城市", placeholder: "例如：成都", maxLength: 40 },
+  { key: "schedule", label: "档期", placeholder: "例如：2026-06", maxLength: 40 },
+  { key: "audience", label: "观众画像", placeholder: "年龄、性别、城市层级…", maxLength: 300, textarea: true },
+  { key: "scale", label: "量级", placeholder: "现场人数、线上曝光…", maxLength: 300, textarea: true },
+  { key: "rights", label: "权益包", placeholder: "可给的露出位与形式：冠名、展位、联名…", maxLength: 300, textarea: true },
+  { key: "exclusives", label: "已签独家品类", placeholder: "逗号分隔，例如：啤酒，饮料", maxLength: 200 },
+];
 
-function scoreTierLabel(score) {
-  if (score >= 8) return "优先接触";
-  if (score >= 5) return "培育跟进";
-  return "谨慎观察";
-}
-
-function favoriteKey(company) {
-  return company.trim().toLowerCase();
-}
-
-function loadFavorites() {
-  if (typeof window === "undefined") return [];
-
+function readStorage(key, fallback) {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(FAVORITES_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return JSON.parse(raw);
   } catch {
-    return [];
+    return fallback;
   }
 }
 
-function formatFavoriteTime(value) {
-  if (!value) return "";
-
+function writeStorage(key, value) {
   try {
-    return new Intl.DateTimeFormat("zh-CN", {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(value));
+    window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    return "";
+    // storage unavailable: keep in memory only
   }
 }
 
-function reviewSourceLabel(value) {
-  if (value === "model") return "AI 复核";
-  if (value === "heuristic") return "规则评分";
-  return "待确认";
-}
-
-function sourceStatusLabel(statuses) {
-  if (!Array.isArray(statuses) || statuses.length === 0) return "数据源未知";
-  const okCount = statuses.filter((source) => source.ok).length;
-  return `${okCount}/${statuses.length} 数据源可用`;
-}
-
-function sourceStatusTitle(statuses) {
-  if (!Array.isArray(statuses) || statuses.length === 0) return "";
-  return statuses
-    .map((source) => `${source.name || source.key}: ${source.ok ? "可用" : source.error || "不可用"}`)
-    .join("\n");
-}
-
-function sourceHost(url) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "来源";
-  }
-}
-
-function Card({ icon, label, content, accentType }) {
-  const accentColors = {
-    info:    { border: "var(--color-border-info)",    labelColor: "var(--color-text-info)" },
-    success: { border: "var(--color-border-success)", labelColor: "var(--color-text-success)" },
-    warning: { border: "var(--color-border-warning)", labelColor: "var(--color-text-warning)" },
+function loadProfile() {
+  const raw = readStorage(PROFILE_KEY, null);
+  if (!raw || typeof raw !== "object") return { ...EMPTY_PROFILE };
+  const text = (value) => (typeof value === "string" ? value : "");
+  return {
+    name: text(raw.name),
+    type: text(raw.type),
+    city: text(raw.city),
+    schedule: text(raw.schedule),
+    audience: text(raw.audience),
+    scale: text(raw.scale),
+    rights: text(raw.rights),
+    exclusives: Array.isArray(raw.exclusives) ? raw.exclusives.map(String).filter(Boolean) : [],
   };
-  const accent = accentType ? accentColors[accentType] : null;
+}
+
+function loadCooperated() {
+  const raw = readStorage(COOPERATED_KEY, []);
+  return Array.isArray(raw) ? raw.map(String).filter(Boolean) : [];
+}
+
+function createRequest(timeoutMs = 45000) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    abort: () => controller.abort(),
+    timedOut: () => timedOut,
+    dispose: () => clearTimeout(timer),
+  };
+}
+
+async function apiPost(path, body, signal) {
+  const headers = { "Content-Type": "application/json" };
+  const code = readStorage(ACCESS_KEY, "");
+  if (code) headers["x-access-code"] = code;
+
+  let response;
+  try {
+    response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), signal });
+  } catch (error) {
+    if (error?.name === "AbortError") throw Object.assign(new Error("cancelled"), { code: "cancelled" });
+    throw Object.assign(new Error("网络请求失败"), { code: "network" });
+  }
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const err = data?.error || {};
+    throw Object.assign(new Error(err.message || `HTTP ${response.status}`), {
+      code: err.code || "unknown",
+      status: response.status,
+    });
+  }
+  return data;
+}
+
+function describeError(error) {
+  return ERROR_HINTS[error?.code] || error?.message || "请求失败，请重试。";
+}
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatUtc8(iso) {
+  const date = iso ? new Date(iso) : new Date();
+  const shifted = new Date(date.getTime() + 8 * 3600 * 1000);
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())} ${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())} (UTC+8)`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeHref(url) {
+  return /^https?:\/\//i.test(String(url || "")) ? String(url) : "#";
+}
+
+function profileMeta(profile) {
+  return [profile.type, profile.city, profile.schedule].filter(Boolean).join(" · ");
+}
+
+function buildReportText({ profile, results, assessedAt }) {
+  const lines = ["赞助线索报告"];
+  lines.push(`项目：${profile.name}${profileMeta(profile) ? `（${profileMeta(profile)}）` : ""}`);
+  lines.push(`数据时点：${formatUtc8(assessedAt)}`);
+  lines.push("");
+
+  for (const tier of TIER_ORDER) {
+    const group = results.filter((result) => result.tier === tier);
+    if (!group.length) continue;
+    lines.push(`【${tier}】${group.length} 个`);
+    for (const result of group) {
+      lines.push(`- ${result.brand}${result.brandCategory ? `｜${result.brandCategory}` : ""}`);
+      for (const reason of result.reasons || []) lines.push(`  理由：${reason}`);
+      for (const evidence of result.evidence || []) {
+        lines.push(`  证据：${evidence.sourceName || "来源"}${evidence.publishedAt ? ` · ${evidence.publishedAt}` : ""} · ${evidence.title}`);
+        lines.push(`        ${evidence.url}`);
+      }
+      if (result.outreach) {
+        for (const [key, label] of OUTREACH_ITEMS) {
+          if (result.outreach[key]) lines.push(`  ${label}：${result.outreach[key]}`);
+        }
+      }
+    }
+    lines.push("");
+  }
+
+  lines.push("——");
+  lines.push("本报告由 AI 辅助整理，经人工校验后交付。未获取 ≠ 不存在。");
+  return lines.join("\n");
+}
+
+function buildReportHtml({ profile, results, assessedAt }) {
+  const tierBlocks = TIER_ORDER.map((tier) => {
+    const group = results.filter((result) => result.tier === tier);
+    if (!group.length) return "";
+    const cards = group
+      .map((result) => {
+        const reasons = (result.reasons || []).map((reason) => `<li>${escapeHtml(reason)}</li>`).join("");
+        const evidence = (result.evidence || [])
+          .map((item) => {
+            const meta = [item.sourceName, item.publishedAt].filter(Boolean).join(" · ");
+            return `<div class="ev"><a href="${escapeHtml(safeHref(item.url))}" target="_blank" rel="noreferrer">${escapeHtml(item.title)}</a><span>${escapeHtml(meta)}</span></div>`;
+          })
+          .join("");
+        const outreach = result.outreach
+          ? `<div class="outreach">${OUTREACH_ITEMS.filter(([key]) => result.outreach[key])
+              .map(([key, label]) => `<div><b>${escapeHtml(label)}</b><p>${escapeHtml(result.outreach[key])}</p></div>`)
+              .join("")}</div>`
+          : "";
+        return `<article class="card">
+  <h3>${escapeHtml(result.brand)}${result.brandCategory ? ` <small>${escapeHtml(result.brandCategory)}</small>` : ""}</h3>
+  <ul class="reasons">${reasons}</ul>
+  ${evidence ? `<div class="evidence">${evidence}</div>` : ""}
+  ${outreach}
+</article>`;
+      })
+      .join("\n");
+    return `<section class="tier"><h2>${escapeHtml(tier)} <span>${group.length}</span></h2>${cards}</section>`;
+  }).join("\n");
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>赞助线索报告 · ${escapeHtml(profile.name)}</title>
+<style>
+  body { margin: 0; padding: 28px 20px 60px; background: #f6f8f7; color: #16211f; font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; line-height: 1.65; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .meta { color: #697571; font-size: 12px; margin: 0 0 20px; }
+  h2 { font-size: 15px; margin: 26px 0 10px; }
+  h2 span { color: #697571; font-weight: 400; font-size: 12px; }
+  .card { background: #fff; border: 1px solid #dde5e2; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+  .card h3 { font-size: 15px; margin: 0 0 8px; }
+  .card h3 small { color: #697571; font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .reasons { margin: 0 0 10px; padding-left: 18px; font-size: 13px; }
+  .ev { font-size: 12px; margin-bottom: 4px; }
+  .ev a { color: #0f766e; word-break: break-all; }
+  .ev span { color: #697571; margin-left: 6px; }
+  .outreach { border-top: 1px dashed #dde5e2; margin-top: 10px; padding-top: 8px; font-size: 13px; }
+  .outreach b { font-size: 12px; color: #697571; }
+  .outreach p { margin: 2px 0 8px; white-space: pre-wrap; }
+  footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #dde5e2; color: #697571; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>赞助线索报告 · ${escapeHtml(profile.name)}</h1>
+  <p class="meta">${escapeHtml(profileMeta(profile))}<br/>数据时点：${escapeHtml(formatUtc8(assessedAt))}</p>
+  ${tierBlocks}
+  <footer>本报告由 AI 辅助整理，经人工校验后交付。未获取 ≠ 不存在。<br/>数据时点：${escapeHtml(formatUtc8(assessedAt))}</footer>
+</main>
+</body>
+</html>`;
+}
+
+function TierBadge({ tier }) {
+  const style = TIER_STYLES[tier] || TIER_STYLES["证据不足"];
   return (
-    <div style={{
-      background: "var(--color-background-primary)",
-      border: `1px solid ${accent ? accent.border : "var(--color-border-tertiary)"}`,
-      borderRadius: 16,
-      padding: "1rem 1.25rem",
-      boxShadow: "0 18px 40px rgba(22, 33, 31, 0.08)",
-    }}>
-      <div style={{
-        fontSize: 12,
-        color: accent ? accent.labelColor : "var(--color-text-secondary)",
-        marginBottom: 8,
-        display: "flex",
-        alignItems: "center",
-        gap: 5,
-      }}>
-        <i className={`ti ${icon}`} style={{ fontSize: 14 }} aria-hidden="true" />
-        {label}
-      </div>
-      <p style={{ fontSize: 14, color: "var(--color-text-secondary)", margin: 0, lineHeight: 1.65 }}>
-        {content}
-      </p>
+    <span className="sa-tier-badge" style={{ background: style.background, borderColor: style.border, color: style.color }}>
+      {tier}
+    </span>
+  );
+}
+
+function CriteriaRows({ result }) {
+  const criteria = result.criteria || {};
+  const rows = [
+    ["人群重合", criteria.audience?.level, criteria.audience?.reason],
+    ["场景适配", criteria.scenario?.level, criteria.scenario?.reason],
+    ["时点", criteria.timing?.level, criteria.timing?.reason],
+    ["品类排他", criteria.exclusivity?.hit ? "命中" : "无", criteria.exclusivity?.reason],
+    ["已合作", criteria.cooperation?.hit ? "是" : "否", criteria.cooperation?.reason],
+  ];
+  return (
+    <div className="sa-crit">
+      {rows.map(([label, level, reason]) => (
+        <div className="sa-crit-row" key={label}>
+          <span className="sa-crit-label">{label}</span>
+          <span className="sa-crit-level">{level || "—"}</span>
+          <span className="sa-crit-reason">{reason}</span>
+        </div>
+      ))}
     </div>
   );
 }
 
-function buildOutreachItems(outreach) {
-  const source = outreach && typeof outreach === "object" ? outreach : {};
-  const emailText = [source.emailSubject && `主题：${source.emailSubject}`, source.emailBody]
-    .filter(Boolean)
-    .join("\n\n");
+function ResultCard({ result, cooperated, onToggleCooperated, onCopy, copiedKey }) {
+  const isCooperated = cooperated.includes(result.brand);
+  return (
+    <article className="sa-rescard">
+      <div className="sa-res-head">
+        <div className="sa-res-title">
+          <strong>{result.brand}</strong>
+          {result.brandCategory ? <span className="sa-res-cat">{result.brandCategory}</span> : null}
+          <TierBadge tier={result.tier} />
+        </div>
+        <button
+          type="button"
+          className={`sa-btn-ghost sa-btn-sm ${isCooperated ? "sa-btn-active" : ""}`}
+          onClick={() => onToggleCooperated(result.brand)}
+        >
+          <Icon name="bookmark" size={13} />
+          {isCooperated ? "已标记合作" : "标记已合作"}
+        </button>
+      </div>
 
-  return OUTREACH_ITEMS.map((item) => ({
-    ...item,
-    text: item.key === "email" ? emailText : source[item.key],
-  })).filter((item) => String(item.text || "").trim());
+      <CriteriaRows result={result} />
+
+      {result.reasons?.length > 0 && (
+        <ul className="sa-reasons">
+          {result.reasons.map((reason, index) => (
+            <li key={index}>{reason}</li>
+          ))}
+        </ul>
+      )}
+
+      {result.evidence?.length > 0 && (
+        <div className="sa-evidence">
+          {result.evidence.map((item, index) => (
+            <div className="sa-evidence-item" key={index}>
+              <Icon name="link" size={13} />
+              <a href={safeHref(item.url)} target="_blank" rel="noreferrer">
+                {item.title}
+              </a>
+              <span className="sa-evidence-meta">
+                {item.sourceName}
+                {item.publishedAt ? ` · ${item.publishedAt}` : " · 日期未知"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {result.outreach && (
+        <div className="sa-outreach">
+          {OUTREACH_ITEMS.filter(([key]) => result.outreach[key]).map(([key, label]) => (
+            <div className="sa-outreach-item" key={key}>
+              <div className="sa-outreach-top">
+                <span className="sa-outreach-label">{label}</span>
+                <button
+                  type="button"
+                  className="sa-btn-ghost sa-btn-sm"
+                  onClick={() => onCopy(result.outreach[key], `${result.brand}:${key}`)}
+                >
+                  <Icon name={copiedKey === `${result.brand}:${key}` ? "check" : "copy"} size={13} />
+                  {copiedKey === `${result.brand}:${key}` ? "已复制" : "复制"}
+                </button>
+              </div>
+              <p className="sa-outreach-text">{result.outreach[key]}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </article>
+  );
 }
 
 export default function App() {
-  const [input, setInput]   = useState("");
-  const [loading, setLoading] = useState(false);
-  const [result, setResult]   = useState(null);
-  const [error, setError]     = useState("");
-  const [activeCompany, setActiveCompany] = useState("");
-  const [favorites, setFavorites] = useState(loadFavorites);
-  const [favoritesOpen, setFavoritesOpen] = useState(false);
-  const [leadSearchOpen, setLeadSearchOpen] = useState(false);
-  const [leadSearchLoading, setLeadSearchLoading] = useState(false);
-  const [leadSearchResult, setLeadSearchResult] = useState(null);
-  const [leadSearchError, setLeadSearchError] = useState("");
-  const [copiedOutreachKey, setCopiedOutreachKey] = useState("");
+  const [profile, setProfile] = useState(loadProfile);
+  const [cooperated, setCooperated] = useState(loadCooperated);
+  const [needAccess, setNeedAccess] = useState(false);
+  const [accessInput, setAccessInput] = useState("");
+  const [scan, setScan] = useState({ status: "idle" });
+  const [selected, setSelected] = useState(() => new Set());
+  const [manualInput, setManualInput] = useState("");
+  const [manualBrands, setManualBrands] = useState([]);
+  const [assess, setAssess] = useState({ status: "idle" });
+  const [copiedKey, setCopiedKey] = useState("");
+  const scanReq = useRef(null);
+  const assessReq = useRef(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
-  }, [favorites]);
+    writeStorage(PROFILE_KEY, profile);
+  }, [profile]);
 
-  const analyzeCompany = async (company) => {
-    const targetCompany = String(company || "").trim();
-    if (!targetCompany || loading) return;
-    setLoading(true);
-    setError("");
-    setResult(null);
+  useEffect(() => {
+    writeStorage(COOPERATED_KEY, cooperated);
+  }, [cooperated]);
+
+  const items = scan.status === "done" ? scan.data.items || [] : [];
+  const selectedItems = useMemo(() => items.filter((item) => selected.has(item.id)), [items, selected]);
+  const discoveredBrands = useMemo(() => {
+    const seen = new Set();
+    for (const item of selectedItems) if (item.brand) seen.add(item.brand);
+    return [...seen];
+  }, [selectedItems]);
+  const candidateBrands = useMemo(() => {
+    const all = [...discoveredBrands];
+    for (const brand of manualBrands) if (!all.includes(brand)) all.push(brand);
+    return all;
+  }, [discoveredBrands, manualBrands]);
+
+  const setField = (key, value) => setProfile((previous) => ({ ...previous, [key]: value }));
+
+  const setExclusivesText = (text) =>
+    setProfile((previous) => ({
+      ...previous,
+      exclusives: text
+        .split(/[,，、]/)
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .slice(0, 10),
+    }));
+
+  const toggleItem = (id) =>
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const runScan = async () => {
+    if (scan.status === "loading") return;
+    const request = createRequest();
+    scanReq.current = request;
+    setScan({ status: "loading" });
     try {
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ company: targetCompany }),
-      });
-      if (!res.ok) throw new Error("Request failed");
-      const data = await res.json();
-      setInput(targetCompany);
-      setActiveCompany(targetCompany);
-      setResult(data.result);
-      setCopiedOutreachKey("");
-    } catch {
-      setError("分析失败，请重试");
+      const data = await apiPost("/api/discover-brands", {}, request.signal);
+      setScan({ status: "done", data });
+      setSelected(new Set());
+    } catch (error) {
+      if (error.code === "cancelled") {
+        setScan(request.timedOut() ? { status: "error", error: ERROR_HINTS.timeout } : { status: "idle" });
+      } else if (error.status === 401) {
+        setNeedAccess(true);
+        setScan({ status: "error", error: ERROR_HINTS.unauthorized });
+      } else {
+        setScan({ status: "error", error: describeError(error) });
+      }
     } finally {
-      setLoading(false);
+      request.dispose();
+      scanReq.current = null;
     }
   };
 
-  const analyze = async () => {
-    await analyzeCompany(input);
+  const cancelScan = () => {
+    if (scanReq.current) scanReq.current.abort();
   };
 
-  const discoverLeads = async () => {
-    if (leadSearchLoading) return;
-    setLeadSearchLoading(true);
-    setLeadSearchError("");
-    setLeadSearchResult(null);
-    try {
-      const res = await fetch("/api/discover-leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lookbackDays: 3,
-          brandLookbackDays: 14,
-          maxItemsPerSource: 40,
-          useModel: true,
-        }),
-      });
-      if (!res.ok) throw new Error("Request failed");
-      const data = await res.json();
-      setLeadSearchResult(data);
-    } catch {
-      setLeadSearchError("智能检索失败，请稍后重试");
-    } finally {
-      setLeadSearchLoading(false);
+  const addManual = () => {
+    const parts = manualInput
+      .split(/[,，、\n]/)
+      .map((part) => part.trim().slice(0, 40))
+      .filter(Boolean);
+    if (!parts.length) return;
+    setManualBrands((list) => {
+      const next = [...list];
+      for (const brand of parts) if (!next.includes(brand)) next.push(brand);
+      return next.slice(0, 8);
+    });
+    setManualInput("");
+  };
+
+  const removeManual = (brand) => setManualBrands((list) => list.filter((item) => item !== brand));
+
+  const toggleCooperated = (brand) =>
+    setCooperated((list) => (list.includes(brand) ? list.filter((item) => item !== brand) : [...list, brand]));
+
+  const buildCandidates = () => {
+    const byBrand = new Map();
+    for (const brand of discoveredBrands) {
+      const evidence = selectedItems
+        .filter((item) => item.brand === brand)
+        .slice(0, 6)
+        .map((item) => ({
+          title: item.title,
+          url: item.url,
+          sourceName: item.sourceName,
+          publishedAt: item.publishedAt,
+        }));
+      byBrand.set(brand, { brand, evidence });
     }
+    for (const brand of manualBrands) {
+      if (!byBrand.has(brand)) byBrand.set(brand, { brand, evidence: [] });
+    }
+    return [...byBrand.values()];
   };
 
-  const openLeadSearch = () => {
-    if (leadSearchOpen) {
-      setLeadSearchOpen(false);
+  const runAssess = async () => {
+    if (assess.status === "loading") return;
+    if (!profile.name.trim()) {
+      setAssess({ status: "error", error: "先填项目名，再评估。" });
+      return;
+    }
+    const candidates = buildCandidates();
+    if (!candidates.length) {
+      setAssess({ status: "error", error: "先勾选品牌动作，或手动添加品牌名。" });
+      return;
+    }
+    if (candidates.length > 8) {
+      setAssess({ status: "error", error: "候选品牌最多 8 个，请减少勾选或手动品牌。" });
       return;
     }
 
-    setFavoritesOpen(false);
-    setLeadSearchOpen(true);
-    discoverLeads();
-  };
-
-  const analyzeLead = async (company) => {
-    setLeadSearchOpen(false);
-    await analyzeCompany(company);
-  };
-
-  const currentFavorite = useMemo(() => {
-    if (!result || !activeCompany) return null;
-    const key = favoriteKey(activeCompany);
-    return favorites.find((favorite) => favoriteKey(favorite.company) === key) || null;
-  }, [activeCompany, favorites, result]);
-
-  const isFavorited = Boolean(currentFavorite);
-
-  const toggleFavorite = () => {
-    if (!result || !activeCompany) return;
-
-    const key = favoriteKey(activeCompany);
-    if (isFavorited) {
-      setFavorites((items) => items.filter((item) => favoriteKey(item.company) !== key));
-      return;
+    const request = createRequest();
+    assessReq.current = request;
+    setAssess({ status: "loading" });
+    try {
+      const data = await apiPost("/api/assess", { profile, candidates, cooperated }, request.signal);
+      setAssess({ status: "done", data, profileSnapshot: profile });
+    } catch (error) {
+      if (error.code === "cancelled") {
+        setAssess(request.timedOut() ? { status: "error", error: ERROR_HINTS.timeout } : { status: "idle" });
+      } else if (error.status === 401) {
+        setNeedAccess(true);
+        setAssess({ status: "error", error: ERROR_HINTS.unauthorized });
+      } else {
+        setAssess({ status: "error", error: describeError(error) });
+      }
+    } finally {
+      request.dispose();
+      assessReq.current = null;
     }
-
-    const nextFavorite = {
-      id: `${key}-${Date.now()}`,
-      company: activeCompany,
-      score: result.score,
-      scoreLabel: result.scoreLabel,
-      result,
-      createdAt: new Date().toISOString(),
-    };
-
-    setFavorites((items) => [
-      nextFavorite,
-      ...items.filter((item) => favoriteKey(item.company) !== key),
-    ]);
   };
 
-  const openFavorite = (favorite) => {
-    setInput(favorite.company);
-    setActiveCompany(favorite.company);
-    setResult(favorite.result);
-    setCopiedOutreachKey("");
-    setError("");
-    setLoading(false);
-    setFavoritesOpen(false);
+  const cancelAssess = () => {
+    if (assessReq.current) assessReq.current.abort();
   };
 
-  const deleteFavorite = (id, event) => {
-    event.stopPropagation();
-    setFavorites((items) => items.filter((item) => item.id !== id));
-  };
-
-  const copyOutreach = async (key, text) => {
-    const value = String(text || "").trim();
-    if (!value) return;
-
+  const copyText = async (text, key) => {
+    if (!text) return;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
+        await navigator.clipboard.writeText(text);
       } else {
         const textarea = document.createElement("textarea");
-        textarea.value = value;
+        textarea.value = text;
         textarea.setAttribute("readonly", "");
         textarea.style.position = "fixed";
         textarea.style.opacity = "0";
@@ -284,1269 +547,431 @@ export default function App() {
         document.execCommand("copy");
         document.body.removeChild(textarea);
       }
-      setCopiedOutreachKey(key);
-      window.setTimeout(() => setCopiedOutreachKey((current) => (current === key ? "" : current)), 1600);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((current) => (current === key ? "" : current)), 1600);
     } catch {
-      setCopiedOutreachKey("");
+      setCopiedKey("");
     }
   };
 
-  const outreachItems = useMemo(() => buildOutreachItems(result?.outreach), [result]);
+  const reportPayload = () => ({
+    profile: assess.profileSnapshot || profile,
+    results: assess.data.results,
+    assessedAt: assess.data.assessedAt,
+  });
 
-  const sc = result ? scoreStyle(result.score) : null;
+  const copyReportText = () => {
+    if (assess.status !== "done") return;
+    copyText(buildReportText(reportPayload()), "report-text");
+  };
+
+  const exportReportHtml = () => {
+    if (assess.status !== "done") return;
+    const html = buildReportHtml(reportPayload());
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safeName = (profile.name || "项目").replace(/[\\/:*?"<>|]/g, "");
+    link.href = url;
+    link.download = `赞助线索-${safeName}-${new Date().toISOString().slice(0, 10)}.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const submitAccess = () => {
+    const code = accessInput.trim();
+    if (!code) return;
+    writeStorage(ACCESS_KEY, code);
+    setAccessInput("");
+    setNeedAccess(false);
+  };
+
+  const results = assess.status === "done" ? assess.data.results : [];
+  const scanData = scan.status === "done" ? scan.data : null;
 
   return (
-    <div className="sponsorship-shell">
+    <div className="sa-shell">
       <style>{`
-        .sponsorship-shell {
-          min-height: 100dvh;
-          padding: 28px 18px 96px;
-          overflow-x: hidden;
-          background:
-            radial-gradient(circle at 12% -8%, rgba(15, 118, 110, 0.1), transparent 34%),
-            linear-gradient(180deg, #f6f8f7 0, #eef5f3 44%, #f8faf9 100%);
-        }
-
-        .sponsorship-page {
-          max-width: 1120px;
-          margin: 0 auto;
-        }
-
-        .sponsorship-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 1rem;
-          margin-bottom: 18px;
-        }
-
-        .sponsorship-title {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          min-width: 0;
-        }
-
-        .sponsorship-logo {
-          width: 118px;
-          height: 43px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          overflow: visible;
-          flex-shrink: 0;
-        }
-
-        .sponsorship-logo img {
-          width: 100%;
-          height: 100%;
-          display: block;
-          object-fit: contain;
-        }
-
-        .layout-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) 320px;
-          gap: 18px;
-          align-items: start;
-        }
-
-        .workspace-main {
-          min-width: 0;
-        }
-
-        .sponsorship-page,
-        .workspace-main,
-        .workspace-side,
-        .side-panel,
-        .empty-state,
-        .loading-state,
-        .score-card,
-        .signal-card {
-          overflow-wrap: anywhere;
-        }
-
-        .workspace-side {
-          position: sticky;
-          top: 18px;
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
-
-        .sponsorship-command {
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 16px;
-          padding: 16px;
-          box-shadow: 0 24px 70px rgba(22, 33, 31, 0.1);
-          margin-bottom: 14px;
-        }
-
-        .sponsorship-input-row {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) auto;
-          gap: 0.75rem;
-        }
-
-        .sponsorship-input-wrap {
-          position: relative;
-        }
-
-        .sponsorship-input-wrap i {
-          position: absolute;
-          left: 0.9rem;
-          top: 50%;
-          transform: translateY(-50%);
-          color: var(--color-text-tertiary);
-          pointer-events: none;
-        }
-
-        .sponsorship-input-wrap input {
-          width: 100%;
-          padding-left: 2.35rem;
-        }
-
-        .sponsorship-meta-row {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 0.5rem;
-          margin-top: 0.75rem;
-        }
-
-        .sponsorship-chip {
-          display: inline-flex;
-          align-items: center;
-          gap: 0.35rem;
-          min-height: 28px;
-          padding: 0 0.65rem;
-          border-radius: 999px;
-          background: var(--color-background-secondary);
-          border: 1px solid var(--color-border-tertiary);
-          color: var(--color-text-secondary);
-          font-size: 12px;
-          line-height: 1;
-        }
-
-        .result-stack {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
-
-        .insight-grid {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-          gap: 12px;
-        }
-
-        .score-card {
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 16px;
-          padding: 18px;
-          display: flex;
-          align-items: center;
-          gap: 16px;
-          box-shadow: 0 18px 48px rgba(22, 33, 31, 0.08);
-        }
-
-        .result-actions {
-          display: flex;
-          justify-content: center;
-          padding: 4px 0 0;
-        }
-
-        .secondary-action {
-          min-height: 38px;
-          border-color: var(--color-border-tertiary);
-          background: var(--color-background-primary);
-          color: var(--color-text-secondary);
-          box-shadow: 0 14px 34px rgba(22, 33, 31, 0.07);
-        }
-
-        .secondary-action:hover:not(:disabled) {
-          background: var(--color-background-secondary);
-          color: var(--color-text-primary);
-        }
-
-        .score-copy {
-          min-width: 0;
-          flex: 1;
-        }
-
-        .outreach-card {
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 16px;
-          padding: 16px;
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          box-shadow: 0 18px 48px rgba(22, 33, 31, 0.08);
-        }
-
-        .outreach-title {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-          color: var(--color-text-secondary);
-          font-size: 12px;
-          line-height: 1;
-        }
-
-        .outreach-list {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-
-        .outreach-item {
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 12px;
-          background: rgba(246, 248, 247, 0.9);
-          padding: 12px;
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) auto;
-          gap: 12px;
-          align-items: start;
-        }
-
-        .outreach-item-head {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          margin-bottom: 7px;
-          color: var(--color-text-info);
-          font-size: 12px;
-          font-weight: 650;
-        }
-
-        .outreach-text {
-          color: var(--color-text-secondary);
-          font-size: 13px;
-          line-height: 1.65;
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-        }
-
-        .copy-action {
-          min-height: 34px;
-          border-radius: 10px;
-          padding: 0 0.75rem;
-          font-size: 12px;
-          white-space: nowrap;
-        }
-
-        .icon-button {
-          width: 36px;
-          height: 36px;
-          padding: 0;
-          border-radius: 12px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-        }
-
-        .icon-button i {
-          margin: 0;
-          font-size: 17px;
-        }
-
-        .favorite-active {
-          color: var(--color-text-warning);
-          background: var(--color-background-warning);
-          border-color: var(--color-border-warning);
-        }
-
-        .empty-state,
-        .loading-state {
-          border-radius: 16px;
-          padding: 42px 24px;
-          text-align: center;
-          font-size: 14px;
-        }
-
-        .empty-state {
-          border: 1px dashed var(--color-border-secondary);
-          color: var(--color-text-tertiary);
-          background:
-            linear-gradient(135deg, rgba(15, 118, 110, 0.08), transparent 48%),
-            rgba(255, 255, 255, 0.92);
-        }
-
-        .loading-state {
-          background: var(--color-background-secondary);
-          border: 1px solid var(--color-border-tertiary);
-          color: var(--color-text-secondary);
-        }
-
-        .side-panel {
-          background: rgba(255, 255, 255, 0.92);
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 16px;
-          padding: 16px;
-          box-shadow: 0 20px 54px rgba(22, 33, 31, 0.09);
-        }
-
-        .side-panel-title {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          font-size: 13px;
-          font-weight: 650;
-          margin-bottom: 12px;
-        }
-
-        .metric-row {
-          display: grid;
-          grid-template-columns: 72px minmax(0, 1fr);
-          gap: 12px;
-          padding: 12px 0;
-          border-top: 1px solid var(--color-border-tertiary);
-        }
-
-        .metric-row:first-of-type {
-          border-top: 0;
-          padding-top: 0;
-        }
-
-        .metric-label {
-          color: var(--color-text-tertiary);
-          font-size: 12px;
-        }
-
-        .metric-value {
-          color: var(--color-text-primary);
-          font-size: 13px;
-          line-height: 1.55;
-        }
-
-        .signal-card {
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 16px;
-          padding: 16px 18px;
-        }
-
-        .floating-launcher {
-          position: fixed;
-          right: 1.25rem;
-          width: 50px;
-          height: 50px;
-          padding: 0;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          color: var(--color-text-info);
-          box-shadow: 0 18px 50px rgba(22, 33, 31, 0.13);
-          z-index: 20;
-          transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
-        }
-
-        .floating-launcher:hover:not(:disabled) {
-          background: var(--color-background-info);
-          border-color: var(--color-border-info);
-          box-shadow: 0 22px 58px rgba(22, 33, 31, 0.16);
-          transform: translateY(-1px);
-        }
-
-        .floating-launcher:active:not(:disabled) {
-          transform: translateY(0);
-        }
-
-        .floating-launcher i {
-          font-size: 20px;
-          margin: 0;
-        }
-
-        .lead-launcher {
-          bottom: 5.1rem;
-        }
-
-        .favorites-launcher {
-          bottom: 1.25rem;
-        }
-
-        .lead-popover {
-          position: fixed;
-          right: 1.25rem;
-          bottom: 9rem;
-          width: min(430px, calc(100vw - 2rem));
-          max-height: min(680px, calc(100vh - 10.5rem));
-          display: flex;
-          flex-direction: column;
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 16px;
-          box-shadow: 0 28px 80px rgba(22, 33, 31, 0.16);
-          overflow: hidden;
-          z-index: 19;
-        }
-
-        .lead-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 1rem;
-          padding: 0.9rem 1rem;
-          border-bottom: 1px solid var(--color-border-tertiary);
-        }
-
-        .lead-list {
-          padding: 0.75rem;
-          overflow: auto;
-          display: flex;
-          flex-direction: column;
-          gap: 0.7rem;
-        }
-
-        .lead-summary {
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 12px;
-          padding: 0.75rem 0.85rem;
-          background: var(--color-background-secondary);
-          color: var(--color-text-secondary);
-          font-size: 12px;
-          line-height: 1.6;
-        }
-
-        .lead-summary-meta {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 0.45rem;
-          margin-top: 0.6rem;
-        }
-
-        .lead-meta-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 0.3rem;
-          min-height: 24px;
-          padding: 0 0.55rem;
-          border-radius: 999px;
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          color: var(--color-text-secondary);
-          font-size: 11px;
-          white-space: nowrap;
-        }
-
-        .lead-warning {
-          border: 1px solid var(--color-border-warning);
-          border-radius: 12px;
-          padding: 0.65rem 0.75rem;
-          background: var(--color-background-warning);
-          color: var(--color-text-warning);
-          font-size: 12px;
-          line-height: 1.55;
-        }
-
-        .lead-card {
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 14px;
-          padding: 0.85rem;
-          background: var(--color-background-secondary);
-          color: var(--color-text-primary);
-        }
-
-        .lead-card-top {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 0.75rem;
-          margin-bottom: 0.55rem;
-        }
-
-        .lead-score {
-          min-width: 42px;
-          height: 30px;
-          border-radius: 10px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          background: var(--color-background-info);
-          border: 1px solid var(--color-border-info);
-          color: var(--color-text-info);
-          font-size: 13px;
-          font-weight: 650;
-          flex-shrink: 0;
-        }
-
-        .lead-section {
-          margin-top: 0.5rem;
-          font-size: 12px;
-          color: var(--color-text-secondary);
-          line-height: 1.55;
-        }
-
-        .lead-section strong {
-          color: var(--color-text-primary);
-          font-weight: 650;
-        }
-
-        .lead-links {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 0.45rem;
-          margin-top: 0.65rem;
-        }
-
-        .lead-links a {
-          min-height: 26px;
-          display: inline-flex;
-          align-items: center;
-          gap: 0.25rem;
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 999px;
-          padding: 0 0.55rem;
-          background: var(--color-background-primary);
-          color: var(--color-text-secondary);
-          font-size: 11px;
-          text-decoration: none;
-        }
-
-        .lead-links a:hover {
-          color: var(--color-text-info);
-          border-color: var(--color-border-info);
-        }
-
-        .lead-card-actions {
-          display: flex;
-          justify-content: flex-end;
-          margin-top: 0.75rem;
-        }
-
-        .lead-card-actions button {
-          min-height: 34px;
-          border-radius: 10px;
-          font-size: 12px;
-          padding: 0 0.75rem;
-        }
-
-        .lead-empty,
-        .lead-loading,
-        .lead-error {
-          border: 1px dashed var(--color-border-secondary);
-          border-radius: 12px;
-          padding: 2rem 1rem;
-          text-align: center;
-          color: var(--color-text-tertiary);
-          font-size: 13px;
-          line-height: 1.6;
-        }
-
-        .lead-loading {
-          border-style: solid;
-          color: var(--color-text-secondary);
-          background: var(--color-background-secondary);
-        }
-
-        .lead-error {
-          border-color: var(--color-border-danger);
-          color: var(--color-text-danger);
-          background: var(--color-background-danger);
-        }
-
-        .lead-spinner {
-          width: 34px;
-          height: 34px;
-          border-radius: 999px;
-          border: 3px solid var(--color-border-tertiary);
-          border-top-color: var(--color-text-info);
-          margin: 0 auto 12px;
-          animation: spin 0.9s linear infinite;
-        }
-
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-
-        .favorites-count {
-          position: absolute;
-          top: -5px;
-          right: -5px;
-          min-width: 19px;
-          height: 19px;
-          padding: 0 5px;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          background: var(--color-background-danger);
-          color: var(--color-text-danger);
-          border: 1px solid var(--color-border-danger);
-          font-size: 11px;
-          line-height: 1;
-        }
-
-        .favorites-popover {
-          position: fixed;
-          right: 1.25rem;
-          bottom: 5.25rem;
-          width: min(360px, calc(100vw - 2rem));
-          max-height: min(620px, calc(100vh - 7rem));
-          display: flex;
-          flex-direction: column;
-          background: var(--color-background-primary);
-          border: 1px solid var(--color-border-tertiary);
-          border-radius: 16px;
-          box-shadow: 0 28px 80px rgba(22, 33, 31, 0.16);
-          overflow: hidden;
-          z-index: 19;
-        }
-
-        .favorites-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 1rem;
-          padding: 0.9rem 1rem;
-          border-bottom: 1px solid var(--color-border-tertiary);
-        }
-
-        .favorites-list {
-          padding: 0.75rem;
-          overflow: auto;
-          display: flex;
-          flex-direction: column;
-          gap: 0.65rem;
-        }
-
-        .favorite-card {
-          width: 100%;
-          text-align: left;
-          border: 1px solid var(--color-border-tertiary);
-          background: var(--color-background-secondary);
-          border-radius: 14px;
-          padding: 0.8rem;
-          color: var(--color-text-primary);
-          cursor: pointer;
-        }
-
-        .favorite-card:hover {
-          border-color: var(--color-border-info);
-          background: var(--color-background-primary);
-        }
-
-        .favorite-card-top {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 0.75rem;
-        }
-
-        .favorite-score {
-          min-width: 36px;
-          height: 28px;
-          border-radius: 10px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 13px;
-          font-weight: 600;
-          flex-shrink: 0;
-        }
-
-        .favorite-delete {
-          width: 28px;
-          height: 28px;
-          border-radius: 10px;
-          padding: 0;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-        }
-
-        .favorite-delete i {
-          margin: 0;
-          font-size: 14px;
-        }
-
-        @media (max-width: 900px) {
-          .layout-grid {
-            grid-template-columns: minmax(0, 1fr);
-          }
-
-          .workspace-side {
-            position: static;
-          }
-        }
-
-        @media (max-width: 640px) {
-          .sponsorship-shell {
-            padding: 1.25rem 0.8rem 6rem;
-          }
-
-          .sponsorship-header {
-            flex-direction: column;
-            align-items: flex-start;
-          }
-
-          .sponsorship-logo {
-            width: 118px;
-            height: 43px;
-          }
-
-          .sponsorship-title {
-            width: 100%;
-          }
-
-          .sponsorship-input-row {
-            grid-template-columns: minmax(0, 1fr);
-          }
-
-          .score-card {
-            align-items: flex-start;
-          }
-
-          .outreach-item {
-            grid-template-columns: minmax(0, 1fr);
-          }
-
-          .copy-action {
-            width: 100%;
-          }
-
-          .insight-grid {
-            grid-template-columns: minmax(0, 1fr);
-          }
-
-          .favorites-popover {
-            right: 0.75rem;
-            bottom: 4.9rem;
-            width: calc(100vw - 1.5rem);
-          }
-
-          .floating-launcher {
-            right: 0.75rem;
-          }
-
-          .lead-launcher {
-            bottom: 5rem;
-          }
-
-          .lead-popover {
-            right: 0.75rem;
-            bottom: 8.75rem;
-            width: calc(100vw - 1.5rem);
-            max-height: calc(100vh - 10rem);
-          }
-        }
+        .sa-shell { min-height: 100vh; background: var(--color-background-secondary); color: var(--color-text-primary); }
+        .sa-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 22px; background: var(--color-background-primary); border-bottom: 1px solid var(--color-border-tertiary); }
+        .sa-brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650; }
+        .sa-brand img { width: 28px; height: 28px; }
+        .sa-header-sub { font-size: 12px; color: var(--color-text-secondary); }
+        .sa-main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 60px; }
+        .sa-grid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; }
+        .sa-card { background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 18px; margin-bottom: 16px; }
+        .sa-card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; margin-bottom: 4px; }
+        .sa-card-desc { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 14px; line-height: 1.5; }
+        .sa-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+        .sa-field { display: flex; flex-direction: column; gap: 4px; }
+        .sa-field label { font-size: 12px; color: var(--color-text-secondary); }
+        .sa-field input, .sa-field textarea { width: 100%; border: 1px solid var(--color-border-secondary); border-radius: 10px; padding: 0.5rem 0.7rem; font: inherit; color: var(--color-text-primary); background: var(--color-background-primary); outline: none; }
+        .sa-field textarea { min-height: 66px; resize: vertical; }
+        .sa-field input:focus, .sa-field textarea:focus { border-color: var(--color-border-info); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16); }
+        .sa-field-span { grid-column: 1 / -1; }
+        .sa-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+        .sa-btn-secondary { background: var(--color-background-primary); color: var(--color-text-primary); border-color: var(--color-border-secondary); }
+        .sa-btn-secondary:hover:not(:disabled) { background: var(--color-background-secondary); }
+        .sa-btn-ghost { background: transparent; border-color: transparent; color: var(--color-text-secondary); }
+        .sa-btn-ghost:hover:not(:disabled) { background: var(--color-background-secondary); color: var(--color-text-primary); }
+        .sa-btn-sm { min-height: 28px; padding: 0 8px; font-size: 12px; border-radius: 8px; }
+        .sa-btn-active { color: var(--color-text-warning); background: var(--color-background-warning); }
+        .sa-error { color: var(--color-text-danger); font-size: 13px; margin: 10px 0 0; }
+        .sa-note { color: var(--color-text-secondary); font-size: 12px; }
+        .sa-banner { border: 1px solid var(--color-border-secondary); border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5; margin: 12px 0 0; }
+        .sa-banner-danger { background: var(--color-background-danger); border-color: var(--color-border-danger); color: var(--color-text-danger); }
+        .sa-banner-info { background: var(--color-background-info); border-color: var(--color-border-info); color: var(--color-text-info); }
+        .sa-source-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+        .sa-source-item { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; border: 1px solid var(--color-border-tertiary); border-radius: 999px; padding: 3px 9px; }
+        .sa-source-ok { color: var(--color-text-success); border-color: var(--color-border-success); background: var(--color-background-success); }
+        .sa-source-bad { color: var(--color-text-danger); border-color: var(--color-border-danger); background: var(--color-background-danger); }
+        .sa-item-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 340px; overflow: auto; border: 1px solid var(--color-border-tertiary); border-radius: 10px; }
+        .sa-item-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--color-border-tertiary); font-size: 13px; }
+        .sa-item-row:last-child { border-bottom: none; }
+        .sa-item-row input { min-height: 0; width: 15px; height: 15px; margin-top: 3px; }
+        .sa-item-main { flex: 1; min-width: 0; }
+        .sa-item-title { line-height: 1.45; }
+        .sa-item-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; font-size: 11px; color: var(--color-text-secondary); }
+        .sa-badge { background: var(--color-background-info); color: var(--color-text-info); border: 1px solid var(--color-border-info); border-radius: 6px; padding: 1px 6px; font-size: 11px; }
+        .sa-item-link { color: var(--color-text-info); text-decoration: none; }
+        .sa-item-link:hover { text-decoration: underline; }
+        .sa-manual { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+        .sa-manual input { flex: 1; min-width: 180px; min-height: 38px; }
+        .sa-manual button { min-height: 38px; }
+        .sa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .sa-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--color-background-secondary); border: 1px solid var(--color-border-tertiary); border-radius: 999px; padding: 2px 6px 2px 10px; font-size: 12px; }
+        .sa-chip button { min-height: 0; width: 18px; height: 18px; padding: 0; border: none; background: transparent; color: var(--color-text-secondary); }
+        .sa-chip button:hover { background: var(--color-border-tertiary); }
+        .sa-res-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+        .sa-res-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .sa-res-cat { font-size: 12px; color: var(--color-text-secondary); }
+        .sa-tier-badge { font-size: 12px; border: 1px solid; border-radius: 999px; padding: 2px 9px; }
+        .sa-rescard { border: 1px solid var(--color-border-tertiary); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: var(--color-background-primary); }
+        .sa-crit { display: grid; gap: 4px; margin: 6px 0 8px; font-size: 12px; }
+        .sa-crit-row { display: flex; gap: 8px; align-items: baseline; }
+        .sa-crit-label { width: 58px; color: var(--color-text-secondary); flex: none; }
+        .sa-crit-level { width: 28px; font-weight: 600; flex: none; }
+        .sa-crit-reason { color: var(--color-text-secondary); }
+        .sa-reasons { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+        .sa-evidence { display: grid; gap: 4px; margin: 6px 0; font-size: 12px; }
+        .sa-evidence-item { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+        .sa-evidence-item a { color: var(--color-text-info); }
+        .sa-evidence-meta { color: var(--color-text-secondary); }
+        .sa-outreach { border-top: 1px dashed var(--color-border-tertiary); margin-top: 8px; padding-top: 8px; display: grid; gap: 8px; }
+        .sa-outreach-top { display: flex; justify-content: space-between; align-items: center; }
+        .sa-outreach-label { font-size: 12px; color: var(--color-text-secondary); }
+        .sa-outreach-text { margin: 2px 0 0; font-size: 13px; white-space: pre-wrap; line-height: 1.55; }
+        .sa-tier-head { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; font-size: 14px; font-weight: 650; }
+        .sa-tier-count { font-size: 12px; color: var(--color-text-secondary); font-weight: 400; }
+        .sa-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 0; border-bottom: 1px solid var(--color-border-tertiary); }
+        .sa-kv:last-child { border-bottom: none; }
+        .sa-kv span:first-child { color: var(--color-text-secondary); }
+        .sa-gate { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--color-background-warning); border: 1px solid var(--color-border-warning); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; }
+        .sa-gate input { flex: 1; min-width: 160px; min-height: 36px; }
+        .sa-gate button { min-height: 36px; }
+        .sa-empty { text-align: center; color: var(--color-text-secondary); font-size: 13px; padding: 24px 10px; }
+        @media (max-width: 880px) { .sa-grid { grid-template-columns: 1fr; } .sa-side { order: -1; } }
+        @media (max-width: 640px) { .sa-form-grid { grid-template-columns: 1fr; } }
       `}</style>
 
-      <main className="sponsorship-page">
-        <header className="sponsorship-header">
-          <div className="sponsorship-title">
-            <div className="sponsorship-logo" aria-hidden="true">
-              <img src="/logo.svg" alt="" />
-            </div>
-            <div>
-              <h2 style={{ fontSize: 22, fontWeight: 600, margin: "0 0 5px 0", letterSpacing: 0 }}>
-                赞助情报分析
-              </h2>
-              <p style={{ fontSize: 14, color: "var(--color-text-secondary)", margin: 0 }}>
-                输入品牌名，AI 判断赞助就绪度与 BD 切入角度
-              </p>
-            </div>
-          </div>
-          <span className="sponsorship-chip">
-            <i className="ti ti-bookmark" style={{ fontSize: 14 }} aria-hidden="true" />
-            {favorites.length} 个收藏
-          </span>
-        </header>
+      <header className="sa-header">
+        <div className="sa-brand">
+          <img src="/logo.svg" alt="" />
+          赞助情报分析
+        </div>
+        <div className="sa-header-sub">项目档案 · 品牌动作 · 带证据的接触名单</div>
+      </header>
 
-        <div className="layout-grid">
-          <section className="workspace-main">
-            <form
-              className="sponsorship-command"
-              onSubmit={(event) => {
-                event.preventDefault();
-                analyze();
-              }}
-            >
-              <div style={{ marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 650, marginBottom: 4 }}>品牌检索</div>
-                <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>
-                  生成赞助就绪度、接触时机和 BD 切入建议。
-                </div>
-              </div>
-              <div className="sponsorship-input-row">
-                <div className="sponsorship-input-wrap">
-                  <i className="ti ti-search" style={{ fontSize: 16 }} aria-hidden="true" />
-                  <input
-                    value={input}
-                    onChange={e => setInput(e.target.value)}
-                    placeholder="输入品牌或公司名称，例如：完美日记"
-                  />
-                </div>
-                <button type="submit" disabled={loading || !input.trim()}>
-                  <i className="ti ti-sparkles" style={{ fontSize: 15, marginRight: 6, verticalAlign: -2 }} aria-hidden="true" />
-                  {loading ? "分析中..." : "生成分析"}
-                </button>
-              </div>
-              <div className="sponsorship-meta-row">
-                <span className="sponsorship-chip">
-                  <i className="ti ti-gauge" style={{ fontSize: 14 }} aria-hidden="true" />
-                  就绪度评分
-                </span>
-                <span className="sponsorship-chip">
-                  <i className="ti ti-antenna" style={{ fontSize: 14 }} aria-hidden="true" />
-                  关键信号
-                </span>
-                <span className="sponsorship-chip">
-                  <i className="ti ti-message-2" style={{ fontSize: 14 }} aria-hidden="true" />
-                  BD 话术建议
-                </span>
-              </div>
-            </form>
-
-            {error && (
-              <p style={{ color: "var(--color-text-danger)", fontSize: 14, margin: "0 0 1rem" }}>{error}</p>
-            )}
-
-            {!loading && !result && !error && (
-              <div className="empty-state">
-                <i className="ti ti-building-store" style={{ fontSize: 32, display: "block", marginBottom: 12 }} aria-hidden="true" />
-                <div style={{ fontSize: 15, color: "var(--color-text-primary)", fontWeight: 650, marginBottom: 6 }}>
-                  准备生成第一份赞助简报
-                </div>
-                <div>输入品牌名称后，系统会整理出可直接用于 BD 跟进的判断。</div>
-              </div>
-            )}
-
-            {loading && (
-              <div className="loading-state">
-                <style>{`@keyframes pulseLine { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }`}</style>
-                <div style={{ display: "grid", gap: 10, maxWidth: 360, margin: "0 auto 16px" }}>
-                  {[0, 1, 2].map((item) => (
-                    <div
-                      key={item}
-                      style={{
-                        height: item === 0 ? 18 : 12,
-                        borderRadius: 999,
-                        background: "var(--color-border-secondary)",
-                        animation: "pulseLine 1.1s ease-in-out infinite",
-                        animationDelay: `${item * 0.12}s`,
-                        width: item === 0 ? "68%" : item === 1 ? "100%" : "84%",
-                        margin: "0 auto",
-                      }}
-                    />
-                  ))}
-                </div>
-                正在分析 {input} 的赞助就绪度...
-              </div>
-            )}
-
-            {result && (
-              <div className="result-stack">
-
-          <div className="score-card">
-            <div style={{
-              width: 60, height: 60,
-              borderRadius: "50%",
-              background: sc.bg,
-              border: `2px solid ${sc.border}`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}>
-              <span style={{ fontSize: 22, fontWeight: 500, color: sc.text }}>{result.score}</span>
-            </div>
-            <div className="score-copy">
-              <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginBottom: 4 }}>
-                {activeCompany ? `${activeCompany} · ` : ""}赞助就绪度 / 10
-              </div>
-              <div style={{ fontSize: 15, fontWeight: 500 }}>{result.scoreLabel}</div>
-            </div>
-            <button
-              type="button"
-              className={`icon-button ${isFavorited ? "favorite-active" : ""}`}
-              onClick={toggleFavorite}
-              title={isFavorited ? "取消收藏当前分析" : "收藏当前分析"}
-              aria-label={isFavorited ? "取消收藏当前分析" : "收藏当前分析"}
-            >
-              <i className={`ti ${isFavorited ? "ti-star-filled" : "ti-star"}`} aria-hidden="true" />
+      <main className="sa-main">
+        {needAccess && (
+          <div className="sa-gate">
+            <span>需要访问码</span>
+            <input
+              value={accessInput}
+              onChange={(event) => setAccessInput(event.target.value)}
+              placeholder="输入访问码"
+              type="password"
+            />
+            <button type="button" onClick={submitAccess}>
+              确认
             </button>
           </div>
+        )}
 
-          {result.signals?.length > 0 && (
-            <div className="signal-card">
-              <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginBottom: 12, display: "flex", alignItems: "center", gap: 5 }}>
-                <i className="ti ti-antenna" style={{ fontSize: 14 }} aria-hidden="true" />
-                关键信号
+        <div className="sa-grid">
+          <section>
+            <div className="sa-card">
+              <div className="sa-card-title">
+                <Icon name="clipboard-data" size={15} />
+                1 · 项目档案
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {result.signals.map((s, i) => {
-                  const c = TYPE_COLORS[s.type] || TYPE_COLORS["品牌"];
-                  return (
-                    <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                      <span style={{
-                        background: c.bg,
-                        color: c.color,
-                        fontSize: 11,
-                        padding: "2px 8px",
-                        borderRadius: "var(--border-radius-md)",
-                        whiteSpace: "nowrap",
-                        flexShrink: 0,
-                        marginTop: 1,
-                      }}>{s.type}</span>
-                      <span style={{ fontSize: 14, color: "var(--color-text-secondary)", lineHeight: 1.6 }}>{s.content}</span>
-                    </div>
-                  );
-                })}
+              <div className="sa-card-desc">
+                填一次，存在本机浏览器。评估时会拿这些信息对照品牌做判断；空字段会标「档案未填」。
               </div>
-            </div>
-          )}
-
-          <div className="insight-grid">
-            <Card icon="ti-trending-up" label="品牌战略" content={result.brandStrategy} />
-            <Card icon="ti-users" label="目标人群" content={result.targetAudience} />
-          </div>
-
-          <Card icon="ti-clock-bolt" label="时机窗口" content={result.timing} accentType="info" />
-          <Card icon="ti-bulb" label="BD 切入角度" content={result.approach} accentType="success" />
-          {outreachItems.length > 0 && (
-            <div className="outreach-card">
-              <div className="outreach-title">
-                <i className="ti ti-copy" style={{ fontSize: 14 }} aria-hidden="true" />
-                可复制开场
-              </div>
-              <div className="outreach-list">
-                {outreachItems.map((item) => (
-                  <div key={item.key} className="outreach-item">
-                    <div>
-                      <div className="outreach-item-head">
-                        <i className={`ti ${item.icon}`} style={{ fontSize: 14 }} aria-hidden="true" />
-                        {item.label}
-                      </div>
-                      <div className="outreach-text">{item.text}</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="copy-action"
-                      onClick={() => copyOutreach(item.key, item.text)}
-                      aria-label={`复制${item.label}开场话术`}
-                    >
-                      <i className={`ti ${copiedOutreachKey === item.key ? "ti-check" : "ti-copy"}`} style={{ fontSize: 13 }} aria-hidden="true" />
-                      {copiedOutreachKey === item.key ? "已复制" : "复制"}
-                    </button>
+              <div className="sa-form-grid">
+                {PROFILE_FIELDS.map((field) => (
+                  <div
+                    className={`sa-field ${field.textarea ? "sa-field-span" : ""}`}
+                    key={field.key}
+                  >
+                    <label htmlFor={`pf-${field.key}`}>{field.label}</label>
+                    {field.textarea ? (
+                      <textarea
+                        id={`pf-${field.key}`}
+                        value={profile[field.key]}
+                        maxLength={field.maxLength}
+                        placeholder={field.placeholder}
+                        onChange={(event) => setField(field.key, event.target.value)}
+                      />
+                    ) : field.key === "exclusives" ? (
+                      <input
+                        id="pf-exclusives"
+                        value={profile.exclusives.join("，")}
+                        placeholder={field.placeholder}
+                        onChange={(event) => setExclusivesText(event.target.value)}
+                      />
+                    ) : (
+                      <input
+                        id={`pf-${field.key}`}
+                        value={profile[field.key]}
+                        maxLength={field.maxLength}
+                        placeholder={field.placeholder}
+                        onChange={(event) => setField(field.key, event.target.value)}
+                      />
+                    )}
                   </div>
                 ))}
               </div>
             </div>
-          )}
-          <Card icon="ti-alert-triangle" label="风险提示" content={result.redFlags} accentType="warning" />
 
-          <div className="result-actions">
-            <button
-              type="button"
-              className="secondary-action"
-              onClick={() => { setResult(null); setInput(""); setActiveCompany(""); }}
-              style={{ fontSize: 13 }}
-            >
-              <i className="ti ti-refresh" style={{ fontSize: 14 }} aria-hidden="true" />
-              继续分析
-            </button>
-          </div>
-
+            <div className="sa-card">
+              <div className="sa-card-title">
+                <Icon name="radar-2" size={15} />
+                2 · 找品牌
               </div>
-            )}
-          </section>
-
-          <aside className="workspace-side" aria-label="分析摘要">
-            <div className="side-panel">
-              <div className="side-panel-title">
-                <i className="ti ti-clipboard-data" style={{ fontSize: 16 }} aria-hidden="true" />
-                当前摘要
+              <div className="sa-card-desc">
+                扫描数英、广告门、SocialBeta、梅花网最近的品牌动作。走不通的来源会写明原因；抓不到证据的品牌不会被推荐。
               </div>
-              {result ? (
+
+              <div className="sa-row">
+                <button type="button" onClick={runScan} disabled={scan.status === "loading"}>
+                  <Icon name="radar-2" size={14} />
+                  {scan.status === "loading" ? "扫描中…" : "扫描品牌动作"}
+                </button>
+                {scan.status === "loading" && (
+                  <button type="button" className="sa-btn-secondary" onClick={cancelScan}>
+                    取消
+                  </button>
+                )}
+              </div>
+
+              {scan.status === "error" && <p className="sa-error">{scan.error}</p>}
+
+              {scanData && (
                 <>
-                  <div className="metric-row">
-                    <div className="metric-label">品牌</div>
-                    <div className="metric-value">{activeCompany || "当前结果"}</div>
+                  {scanData.degraded && (
+                    <div className="sa-banner sa-banner-danger">
+                      来源异常：四个来源都没有解析到条目。这不代表没有机会，请稍后重试或检查来源。
+                    </div>
+                  )}
+
+                  <div className="sa-source-list">
+                    {scanData.sourceStatus.map((source) => (
+                      <span
+                        className={`sa-source-item ${source.ok ? "sa-source-ok" : "sa-source-bad"}`}
+                        key={source.key}
+                        title={source.error || ""}
+                      >
+                        <Icon name={source.ok ? "check" : "alert-triangle"} size={12} />
+                        {source.name} · {source.ok ? `${source.itemCount} 条` : source.error || "不可用"}
+                      </span>
+                    ))}
                   </div>
-                  <div className="metric-row">
-                    <div className="metric-label">建议</div>
-                    <div className="metric-value">{scoreTierLabel(result.score)}</div>
-                  </div>
-                  <div className="metric-row">
-                    <div className="metric-label">收藏</div>
-                    <div className="metric-value">{isFavorited ? "已加入收藏列表" : "可收藏后稍后复盘"}</div>
-                  </div>
+
+                  {scanData.reviewSource !== "model" && scanData.items.length > 0 && (
+                    <div className="sa-banner sa-banner-info">
+                      品牌整理未完成（{scanData.reviewSource === "none" ? "未配置模型" : "模型不可用"}）。下方只展示原始标题，无法勾选评估。
+                    </div>
+                  )}
+
+                  {scanData.items.length > 0 && (
+                    <ul className="sa-item-list">
+                      {scanData.items.map((item) => (
+                        <li className="sa-item-row" key={item.id}>
+                          <input
+                            type="checkbox"
+                            checked={selected.has(item.id)}
+                            disabled={!item.brand}
+                            onChange={() => toggleItem(item.id)}
+                          />
+                          <div className="sa-item-main">
+                            <div className="sa-item-title">
+                              {item.brand ? <strong>{item.brand}</strong> : null}
+                              {item.brand ? " · " : ""}
+                              {item.title}
+                            </div>
+                            <div className="sa-item-meta">
+                              {item.actionType && <span className="sa-badge">{item.actionType}</span>}
+                              <span>{item.sourceName}</span>
+                              <span>{item.publishedAt || "日期未知"}</span>
+                              <a
+                                className="sa-item-link"
+                                href={safeHref(item.url)}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                原文 <Icon name="external-link" size={11} />
+                              </a>
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </>
-              ) : (
-                <div style={{ color: "var(--color-text-secondary)", fontSize: 13, lineHeight: 1.6 }}>
-                  分析完成后，这里会显示跟进优先级和收藏状态。
+              )}
+
+              <div className="sa-manual">
+                <input
+                  value={manualInput}
+                  onChange={(event) => setManualInput(event.target.value)}
+                  placeholder="手动添加品牌名（逗号分隔）"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      addManual();
+                    }
+                  }}
+                />
+                <button type="button" className="sa-btn-secondary" onClick={addManual}>
+                  <Icon name="plus" size={14} />
+                  添加
+                </button>
+              </div>
+
+              {manualBrands.length > 0 && (
+                <div className="sa-chips">
+                  {manualBrands.map((brand) => (
+                    <span className="sa-chip" key={brand}>
+                      {brand}
+                      <button type="button" onClick={() => removeManual(brand)} aria-label={`移除 ${brand}`}>
+                        <Icon name="x" size={12} />
+                      </button>
+                    </span>
+                  ))}
                 </div>
               )}
+
+              <div className="sa-row" style={{ marginTop: 14 }}>
+                <button type="button" onClick={runAssess} disabled={assess.status === "loading"}>
+                  <Icon name="list-check" size={14} />
+                  {assess.status === "loading" ? "评估中…" : `评估所选（${candidateBrands.length}）`}
+                </button>
+                {assess.status === "loading" && (
+                  <button type="button" className="sa-btn-secondary" onClick={cancelAssess}>
+                    取消
+                  </button>
+                )}
+                {assess.status === "error" && <span className="sa-error">{assess.error}</span>}
+              </div>
             </div>
 
+            <div className="sa-card">
+              <div className="sa-card-title">
+                <Icon name="antenna" size={15} />
+                3 · 结果
+              </div>
+              {assess.status !== "done" && (
+                <div className="sa-empty">
+                  {assess.status === "loading" ? "正在评估…" : "评估后会按 值得接触 / 观察 / 排除 / 证据不足 分组显示。"}
+                </div>
+              )}
+              {assess.status === "done" && results.length === 0 && <div className="sa-empty">没有结果。</div>}
+              {assess.status === "done" && results.length > 0 && (
+                <>
+                  {TIER_ORDER.map((tier) => {
+                    const group = results.filter((result) => result.tier === tier);
+                    if (!group.length) return null;
+                    return (
+                      <div key={tier}>
+                        <div className="sa-tier-head">
+                          {tier}
+                          <span className="sa-tier-count">{group.length} 个</span>
+                        </div>
+                        {group.map((result) => (
+                          <ResultCard
+                            key={result.brand}
+                            result={result}
+                            cooperated={cooperated}
+                            onToggleCooperated={toggleCooperated}
+                            onCopy={copyText}
+                            copiedKey={copiedKey}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })}
+                  <div className="sa-row" style={{ marginTop: 14 }}>
+                    <button type="button" className="sa-btn-secondary" onClick={copyReportText}>
+                      <Icon name={copiedKey === "report-text" ? "check" : "copy"} size={14} />
+                      {copiedKey === "report-text" ? "已复制" : "复制文本"}
+                    </button>
+                    <button type="button" className="sa-btn-secondary" onClick={exportReportHtml}>
+                      <Icon name="download" size={14} />
+                      导出 HTML
+                    </button>
+                    <span className="sa-note">数据时点：{formatUtc8(assess.data.assessedAt)}</span>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+
+          <aside className="sa-side">
+            <div className="sa-card">
+              <div className="sa-card-title">
+                <Icon name="clipboard-data" size={14} />
+                当前摘要
+              </div>
+              <div className="sa-kv">
+                <span>项目</span>
+                <span>{profile.name || "未填"}</span>
+              </div>
+              <div className="sa-kv">
+                <span>候选品牌</span>
+                <span>{candidateBrands.length}</span>
+              </div>
+              <div className="sa-kv">
+                <span>评估</span>
+                <span>
+                  {assess.status === "done"
+                    ? formatUtc8(assess.data.assessedAt).replace(" (UTC+8)", "")
+                    : assess.status === "loading"
+                    ? "进行中…"
+                    : "未评估"}
+                </span>
+              </div>
+              <div className="sa-kv">
+                <span>已合作标记</span>
+                <span>{cooperated.length} 个</span>
+              </div>
+            </div>
+
+            <div className="sa-card">
+              <div className="sa-card-title">
+                <Icon name="info-circle" size={14} />
+                口径
+              </div>
+              <p className="sa-note" style={{ lineHeight: 1.6, margin: 0 }}>
+                事实只来自抓取到的标题、来源与日期。模型只做匹配判断和话术，不补充输入之外的事实。
+                抓不到证据的品牌标「证据不足」，不进推荐档。未获取 ≠ 不存在。
+              </p>
+            </div>
           </aside>
         </div>
       </main>
-
-      {leadSearchOpen && (
-        <aside className="lead-popover" role="dialog" aria-label="智能检索潜在品牌">
-          <div className="lead-header">
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 3 }}>智能检索</div>
-              <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>
-                近 3 天融资品牌 · 36氪 + 虎嗅
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={discoverLeads}
-                disabled={leadSearchLoading}
-                title="重新检索"
-                aria-label="重新检索潜在品牌"
-              >
-                <i className="ti ti-refresh" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setLeadSearchOpen(false)}
-                title="关闭"
-                aria-label="关闭智能检索"
-              >
-                <i className="ti ti-x" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          <div className="lead-list">
-            {leadSearchLoading && (
-              <div className="lead-loading">
-                <div className="lead-spinner" aria-hidden="true" />
-                正在检索近期融资品牌...
-              </div>
-            )}
-
-            {!leadSearchLoading && leadSearchError && (
-              <div className="lead-error">{leadSearchError}</div>
-            )}
-
-            {!leadSearchLoading && !leadSearchError && leadSearchResult && (
-              <>
-                <div className="lead-summary">
-                  <div>{leadSearchResult.summary || "已根据近期融资与品牌动态生成潜在线索。"}</div>
-                  <div className="lead-summary-meta">
-                    <span className="lead-meta-pill">
-                      <i className="ti ti-sparkles" aria-hidden="true" />
-                      {reviewSourceLabel(leadSearchResult.reviewSource)}
-                    </span>
-                    <span className="lead-meta-pill" title={sourceStatusTitle(leadSearchResult.sourceStatus)}>
-                      <i className="ti ti-antenna" aria-hidden="true" />
-                      {sourceStatusLabel(leadSearchResult.sourceStatus)}
-                    </span>
-                    <span className="lead-meta-pill">
-                      <i className="ti ti-building" aria-hidden="true" />
-                      {leadSearchResult.leads?.length || 0} 条线索
-                    </span>
-                  </div>
-                </div>
-
-                {leadSearchResult.modelError && (
-                  <div className="lead-warning">
-                    AI 复核未完成，当前展示规则评分结果。
-                  </div>
-                )}
-              </>
-            )}
-
-            {!leadSearchLoading && !leadSearchError && leadSearchResult && leadSearchResult.leads?.length === 0 && (
-              <div className="lead-empty">
-                <i className="ti ti-search-off" style={{ fontSize: 28, display: "block", marginBottom: 10 }} aria-hidden="true" />
-                无匹配潜在品牌
-              </div>
-            )}
-
-            {!leadSearchLoading && !leadSearchError && leadSearchResult?.leads?.map((lead) => (
-              <article key={`${lead.company}-${lead.score}`} className="lead-card">
-                <div className="lead-card-top">
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 650, marginBottom: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {lead.company}
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: 1.55 }}>
-                      {lead.sponsorshipFit}
-                    </div>
-                  </div>
-                  <span className="lead-score">{lead.score}</span>
-                </div>
-
-                <div className="lead-section">
-                  <strong>资金用途：</strong>{lead.fundingUse || "不确定"}
-                </div>
-
-                {lead.whyNow?.length > 0 && (
-                  <div className="lead-section">
-                    <strong>接触理由：</strong>{lead.whyNow.slice(0, 2).join("；")}
-                  </div>
-                )}
-
-                {lead.risks?.length > 0 && (
-                  <div className="lead-section">
-                    <strong>风险：</strong>{lead.risks.slice(0, 2).join("；")}
-                  </div>
-                )}
-
-                {lead.recommendedApproach && (
-                  <div className="lead-section">
-                    <strong>BD 建议：</strong>{lead.recommendedApproach}
-                  </div>
-                )}
-
-                {lead.sourceUrls?.length > 0 && (
-                  <div className="lead-links" aria-label={`${lead.company} 的来源链接`}>
-                    {lead.sourceUrls.slice(0, 3).map((url) => (
-                      <a key={url} href={url} target="_blank" rel="noreferrer">
-                        <i className="ti ti-link" aria-hidden="true" />
-                        {sourceHost(url)}
-                      </a>
-                    ))}
-                  </div>
-                )}
-
-                <div className="lead-card-actions">
-                  <button type="button" onClick={() => analyzeLead(lead.company)}>
-                    <i className="ti ti-sparkles" style={{ fontSize: 13 }} aria-hidden="true" />
-                    分析
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </aside>
-      )}
-
-      {favoritesOpen && (
-        <aside className="favorites-popover" role="dialog" aria-label="收藏分析列表">
-          <div className="favorites-header">
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 3 }}>收藏分析</div>
-              <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>{favorites.length} 个品牌分析结果</div>
-            </div>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => setFavoritesOpen(false)}
-              title="关闭"
-              aria-label="关闭收藏列表"
-            >
-              <i className="ti ti-x" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="favorites-list">
-            {favorites.length === 0 ? (
-              <div style={{
-                border: "0.5px dashed var(--color-border-secondary)",
-                borderRadius: 8,
-                padding: "2rem 1rem",
-                textAlign: "center",
-                color: "var(--color-text-tertiary)",
-                fontSize: 13,
-              }}>
-                <i className="ti ti-bookmark-off" style={{ fontSize: 26, display: "block", marginBottom: 10 }} aria-hidden="true" />
-                暂无收藏结果
-              </div>
-            ) : favorites.map((favorite) => {
-              const favoriteScore = scoreStyle(favorite.score);
-
-              return (
-                <div
-                  key={favorite.id}
-                  role="button"
-                  tabIndex={0}
-                  className="favorite-card"
-                  onClick={() => openFavorite(favorite)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      openFavorite(favorite);
-                    }
-                  }}
-                >
-                  <div className="favorite-card-top">
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {favorite.company}
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
-                        {favorite.scoreLabel}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                      <span
-                        className="favorite-score"
-                        style={{
-                          background: favoriteScore.bg,
-                          border: `1px solid ${favoriteScore.border}`,
-                          color: favoriteScore.text,
-                        }}
-                      >
-                        {favorite.score}
-                      </span>
-                      <button
-                        type="button"
-                        className="favorite-delete"
-                        title="删除收藏"
-                        aria-label={`删除 ${favorite.company} 的收藏`}
-                        onClick={(event) => deleteFavorite(favorite.id, event)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            deleteFavorite(favorite.id, event);
-                          }
-                        }}
-                      >
-                        <i className="ti ti-trash" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--color-text-tertiary)", marginTop: 9 }}>
-                    {formatFavoriteTime(favorite.createdAt)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </aside>
-      )}
-
-      <button
-        type="button"
-        className="floating-launcher lead-launcher"
-        onClick={openLeadSearch}
-        title="智能检索"
-        aria-label="打开智能检索"
-      >
-        <i className="ti ti-radar-2" aria-hidden="true" />
-      </button>
-
-      <button
-        type="button"
-        className="floating-launcher favorites-launcher"
-        onClick={() => {
-          setLeadSearchOpen(false);
-          setFavoritesOpen((open) => !open);
-        }}
-        title="收藏列表"
-        aria-label="打开收藏列表"
-      >
-        <i className="ti ti-bookmarks" aria-hidden="true" />
-        {favorites.length > 0 && <span className="favorites-count">{favorites.length}</span>}
-      </button>
     </div>
   );
 }
