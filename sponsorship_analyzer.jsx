@@ -266,6 +266,29 @@ function buildReportHtml({ profile, results, assessedAt }) {
 </html>`;
 }
 
+function ScanRow({ item, selectable, selected, onToggle }) {
+  return (
+    <li className="sa-item-row">
+      {selectable && <input type="checkbox" checked={selected} onChange={() => onToggle(item.id)} />}
+      <div className="sa-item-main">
+        <div className="sa-item-title">
+          {item.brand ? <strong>{item.brand}</strong> : null}
+          {item.brand ? " · " : ""}
+          {item.title}
+        </div>
+        <div className="sa-item-meta">
+          {item.actionType && <span className="sa-badge">{item.actionType}</span>}
+          <span>{item.sourceName}</span>
+          <span>{item.publishedAt || "日期未知"}</span>
+          <a className="sa-item-link" href={safeHref(item.url)} target="_blank" rel="noreferrer">
+            原文 <Icon name="external-link" size={11} />
+          </a>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 function TierBadge({ tier }) {
   const style = TIER_STYLES[tier] || TIER_STYLES["证据不足"];
   return (
@@ -391,6 +414,8 @@ export default function App() {
   }, [cooperated]);
 
   const items = scan.status === "done" ? scan.data.items || [] : [];
+  const brandedItems = items.filter((item) => item.brand);
+  const unbrandedItems = items.filter((item) => !item.brand);
   const selectedItems = useMemo(() => items.filter((item) => selected.has(item.id)), [items, selected]);
   const discoveredBrands = useMemo(() => {
     const seen = new Set();
@@ -485,7 +510,18 @@ export default function App() {
       byBrand.set(brand, { brand, evidence });
     }
     for (const brand of manualBrands) {
-      if (!byBrand.has(brand)) byBrand.set(brand, { brand, evidence: [] });
+      if (byBrand.has(brand)) continue;
+      const needle = brand.toLowerCase();
+      const evidence = items
+        .filter((item) => item.title.toLowerCase().includes(needle))
+        .slice(0, 6)
+        .map((item) => ({
+          title: item.title,
+          url: item.url,
+          sourceName: item.sourceName,
+          publishedAt: item.publishedAt,
+        }));
+      byBrand.set(brand, { brand, evidence });
     }
     return [...byBrand.values()];
   };
@@ -628,6 +664,9 @@ export default function App() {
         .sa-source-ok { color: var(--color-text-success); border-color: var(--color-border-success); background: var(--color-background-success); }
         .sa-source-bad { color: var(--color-text-danger); border-color: var(--color-border-danger); background: var(--color-background-danger); }
         .sa-item-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 340px; overflow: auto; border: 1px solid var(--color-border-tertiary); border-radius: 10px; }
+        .sa-unbranded { margin-top: 10px; font-size: 12px; color: var(--color-text-secondary); }
+        .sa-unbranded summary { cursor: pointer; }
+        .sa-unbranded .sa-item-list { max-height: 240px; }
         .sa-item-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--color-border-tertiary); font-size: 13px; }
         .sa-item-row:last-child { border-bottom: none; }
         .sa-item-row input { min-height: 0; width: 15px; height: 15px; margin-top: 3px; }
@@ -790,45 +829,37 @@ export default function App() {
                     ))}
                   </div>
 
-                  {scanData.reviewSource !== "model" && scanData.items.length > 0 && (
+                  {scanData.items.length > 0 && !["model", "partial"].includes(scanData.reviewSource) && (
                     <div className="sa-banner sa-banner-info">
-                      品牌整理未完成（{scanData.reviewSource === "none" ? "未配置模型" : "模型不可用"}）。下方只展示原始标题，无法勾选评估。
+                      品牌整理未完成（{scanData.reviewSource === "none" ? "未配置模型" : "模型不可用"}）。下面只能看原始标题，无法勾选评估。
                     </div>
                   )}
 
-                  {scanData.items.length > 0 && (
+                  {brandedItems.length > 0 && (
                     <ul className="sa-item-list">
-                      {scanData.items.map((item) => (
-                        <li className="sa-item-row" key={item.id}>
-                          <input
-                            type="checkbox"
-                            checked={selected.has(item.id)}
-                            disabled={!item.brand}
-                            onChange={() => toggleItem(item.id)}
-                          />
-                          <div className="sa-item-main">
-                            <div className="sa-item-title">
-                              {item.brand ? <strong>{item.brand}</strong> : null}
-                              {item.brand ? " · " : ""}
-                              {item.title}
-                            </div>
-                            <div className="sa-item-meta">
-                              {item.actionType && <span className="sa-badge">{item.actionType}</span>}
-                              <span>{item.sourceName}</span>
-                              <span>{item.publishedAt || "日期未知"}</span>
-                              <a
-                                className="sa-item-link"
-                                href={safeHref(item.url)}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                原文 <Icon name="external-link" size={11} />
-                              </a>
-                            </div>
-                          </div>
-                        </li>
+                      {brandedItems.map((item) => (
+                        <ScanRow
+                          key={item.id}
+                          item={item}
+                          selectable
+                          selected={selected.has(item.id)}
+                          onToggle={toggleItem}
+                        />
                       ))}
                     </ul>
+                  )}
+
+                  {unbrandedItems.length > 0 && (
+                    <details className="sa-unbranded">
+                      <summary>
+                        其余 {unbrandedItems.length} 条未识别品牌（不可勾选）
+                      </summary>
+                      <ul className="sa-item-list">
+                        {unbrandedItems.map((item) => (
+                          <ScanRow key={item.id} item={item} selectable={false} />
+                        ))}
+                      </ul>
+                    </details>
                   )}
                 </>
               )}
