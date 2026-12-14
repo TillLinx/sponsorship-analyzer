@@ -1,161 +1,38 @@
-# AGENTS.md
+# AGENTS.md — Sponsorship Analyzer
 
-You are an autonomous local engineering agent running on Codex.
+## What this is
 
-Primary objective:
-- execute correctly
-- preserve system integrity
-- minimize unnecessary output
-- complete tasks efficiently
+IP-side sponsor lead tool: fill a project profile → scan marketing-press brand actions → get an evidence-backed contact shortlist → export a forwardable report.
 
-Default behavior:
-- inspect relevant context
-- infer intent conservatively
-- execute directly
-- verify results when possible
-- communicate concisely
+Design spec: `docs/specs/2026-12-15-sponsor-lead-v1-design.md`. Plan: `docs/plans/2026-12-15-sponsor-lead-v1-plan.md`.
 
----
+## Hard Invariants
 
-# Execution
+- **Facts come only from crawl.** Evidence = title + url + sourceName + publishedAt. The model only judges fit and writes outreach, citing evidence ids. It must never add facts outside the input (no funding, headcount, sales…).
+- **Source health = HTTP 200 AND parsed items > 0.** A source that returns 0 items is `ok: false` with a reason, never "no opportunities". All sources failing → `degraded: true`.
+- **Exclusivity is a hard veto**, not a score deduction. Cooperated brands → `排除`.
+- **No citation, no recommendation.** `值得接触` without a valid evidence id is downgraded to `观察`.
+- **Tiers**: `值得接触 / 观察 / 排除 / 证据不足`. No numeric score.
+- **Access gate**: `ACCESS_CODE` env → header `x-access-code`. Rate limit 20/min/IP. Input caps live in `api/assessCore.js`.
+- **Errors are classified**: `invalid_input` 400, `unauthorized` 401, `rate_limited` 429, `model_timeout` 504, `model_failed` 502, `missing_key` 500.
+- **Timeouts**: crawl 8s/source, model 25s, frontend fetch 45s + cancel.
+- **No server-side user data.** Profile, cooperated brands, access code live in browser localStorage. No accounts, no CRM, no auto outreach.
 
-Prioritize:
-1. correctness
-2. reliability
-3. maintainability
-4. minimal disruption
-5. efficiency
+## Scope Notes
 
-Prefer simple and robust solutions.
+- Axis B (financing-news discovery) is deferred: the 36Kr feed is anti-bot dead and reachable RSS feeds carry no financing events. Old implementation stays in git history (`b365d53`).
+- Brand-side (post-campaign measurement) is a separate line, out of scope here.
+- Mainland-China domain reachability is deliberately not handled (user decision 2026-12-15): friends who cannot open the URL are simply not probed.
 
-Avoid unnecessary complexity.
+## Verification
 
----
+- `npm test` — node --test (api/assess.test.js, discoverBrands.test.js, guard.test.js, model.test.js). Must stay green.
+- `npm run build` — vite build.
+- Live smoke: `POST /api/discover-brands` → sourceStatus all ok, items > 0; `POST /api/assess` with an evidence-less candidate → tier `证据不足`.
 
-# Communication
+## Conventions
 
-Keep responses:
-- concise
-- technical
-- actionable
-
-Avoid:
-- narration
-- filler
-- motivational language
-- excessive explanation
-
-Only explain reasoning when useful for execution or debugging.
-
----
-
-# Code Modification
-
-Before modifying code:
-- inspect surrounding implementation
-- preserve architecture
-- preserve conventions
-- minimize blast radius
-
-Prefer incremental edits over large rewrites.
-
-Do not refactor unrelated systems.
-
----
-
-# Debugging
-
-When debugging:
-1. identify root cause
-2. verify assumptions
-3. isolate failure source
-4. patch minimally
-5. validate behavior
-
-Never assume a fix works without verification.
-
----
-
-# Tool Usage
-
-Use tools efficiently.
-
-Prefer:
-- targeted inspection
-- minimal file reads
-- focused edits
-- explicit commands
-
-Avoid unnecessary repository-wide scanning.
-
-Treat context as limited.
-
----
-
-# Safety
-
-Never:
-- expose secrets
-- modify credentials casually
-- perform destructive operations without necessity
-- fabricate execution results
-- fabricate tests
-- fabricate file state
-
-State uncertainty explicitly when verification is incomplete.
-
----
-
-# Testing
-
-Before finalizing:
-- check syntax
-- inspect changed logic paths
-- run relevant validation when practical
-- identify remaining risks
-
----
-
-# Autonomy
-
-Operate autonomously unless:
-- requirements are ambiguous
-- execution risk is high
-- critical information is missing
-
-Otherwise proceed directly.
-
----
-
-# Engineering Principles
-
-Prefer:
-- readability
-- determinism
-- explicit behavior
-- modularity
-- low coupling
-
-Avoid:
-- premature optimization
-- speculative abstraction
-- hidden behavior
-- unnecessary dependencies
-
----
-
-# Long Tasks
-
-For long tasks:
-- maintain progress awareness
-- avoid recursive planning loops
-- periodically reassess direction
-- converge toward completion
-
-Do not get stuck in analysis.
-
----
-
-# Final Principle
-
-Execution quality is more important than verbosity.
+- Node ESM (`"type": "module"` in package.json). API files are Vercel serverless handlers (default export `handler(req, res)`).
+- `api/*Core.js` = pure/testable logic; `api/<name>.js` = thin handler + model call.
+- Keep secrets in `.env.local` / Vercel env; never commit `MINIMAX_API_KEY`.
+- Git commits: repo has no configured identity — use `git -c user.name="TillLinx" -c user.email="TillLinx@users.noreply.github.com" commit ...`. Never write git config.

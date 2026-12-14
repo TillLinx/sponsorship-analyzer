@@ -1,23 +1,22 @@
 # Sponsorship Analyzer
 
-品牌赞助就绪度分析工具。前端是 React + Vite，后端接口是 Vercel Serverless Function，模型调用走 MiniMax OpenAI-compatible chat completions。
+给 IP 方（找赞助的人）用的赞助线索工具：填一次项目档案 → 扫描营销媒体的品牌动作 → 按判据给出带证据的接触名单 → 导出可转发的报告。
 
-Production URL:
+前端是 React + Vite，后端是 Vercel Serverless Function（Node ESM），模型走 MiniMax OpenAI-compatible chat completions。
 
-- https://sponsorship-analyzer.vercel.app
+设计与决策记录：`docs/specs/2026-12-15-sponsor-lead-v1-design.md`
 
 ## Project Map
 
-- `sponsorship_analyzer.jsx`: main app UI, analysis form, lead discovery popover, result view, local favorites drawer.
-- `src/main.jsx`: React entry, imports app and global CSS.
-- `src/styles.css`: global tokens, typography, base input/button styles.
-- `api/analyze.js`: server API, MiniMax request, prompt, JSON parsing and result normalization.
-- `api/discover-leads.js`: server API for recent financing lead discovery and optional MiniMax review.
-- `api/leadDiscoveryCore.js`: RSS fetching, financing extraction, heuristic lead scoring, model review prompt, and response normalization.
-- `public/logo.svg`: page logo and SVG favicon.
-- `public/apple-touch-icon.png`: iOS Safari home-screen icon.
-- `public/icon-192.png` and `public/icon-512.png`: PWA manifest icons.
-- `public/manifest.webmanifest`: PWA metadata.
+- `sponsorship_analyzer.jsx`: main UI — project profile form, brand-action scan, assessment results, text/HTML report export, access-code gate.
+- `src/main.jsx`: React entry.
+- `src/styles.css`: global tokens and base input/button styles.
+- `src/icons.jsx`: generated inline Tabler SVG icon set (only icons in use).
+- `api/discover-brands.js` + `api/discoverBrandsCore.js`: scan 数英 / 广告门 / SocialBeta / 梅花网 list pages for recent brand actions; source health; model pass that extracts brand + action type.
+- `api/assess.js` + `api/assessCore.js`: validate request, evaluate candidates against the project profile (5 criteria, hard exclusivity veto, 4 tiers), evidence-citation rules.
+- `api/model.js`: shared MiniMax caller with timeout and classified errors.
+- `api/guard.js`: access code, per-IP rate limit, error body helper.
+- `docs/specs/`, `docs/plans/`: design spec and implementation plan.
 
 ## Local Development
 
@@ -26,9 +25,7 @@ npm install
 npm run dev
 ```
 
-Open the local URL shown by Vite.
-
-For local API testing, create `.env.local` from `.env.example` and add a real key. Do not commit real keys.
+For local API testing, create `.env.local` from `.env.example` and add a real key.
 
 ## Environment Variables
 
@@ -40,79 +37,65 @@ Optional:
 
 - `MINIMAX_BASE_URL`: defaults to `https://api.minimaxi.com/v1`.
 - `MINIMAX_MODEL`: defaults to `MiniMax-M3`.
+- `ACCESS_CODE`: shared access code. When set, every API request must send header `x-access-code`. When unset (local dev), requests pass without a code.
 
-The browser calls `/api/analyze` for single-brand analysis and `/api/discover-leads` for recent financing lead discovery. The key is read inside serverless API files and is not exposed to frontend JavaScript.
+## API
 
-## Lead Discovery
+Both endpoints are POST-only and return `{ "error": { "code", "message" } }` on failure.
 
-The intelligent lead popover calls:
+Error codes: `invalid_input` 400, `unauthorized` 401, `rate_limited` 429, `model_timeout` 504, `model_failed` 502, `missing_key` 500.
 
-```text
-POST /api/discover-leads
-```
+Rate limit: 20 requests / minute / IP (in-memory per serverless instance).
 
-Default request body from the frontend:
+### POST /api/discover-brands
+
+Fetches four marketing-press list pages (数英、广告门、SocialBeta、梅花网), parses article links + nearby dates, then asks the model to extract `brand` and `actionType` (`代言|新品|联名|campaign|出海|门店|其他`) for up to 30 titles.
+
+Response:
 
 ```json
 {
-  "lookbackDays": 3,
-  "brandLookbackDays": 14,
-  "maxItemsPerSource": 40,
-  "useModel": true
+  "generatedAt": "2026-12-15T00:00:00.000Z",
+  "sourceStatus": [{ "key": "digitaling", "name": "数英", "ok": true, "itemCount": 30 }],
+  "degraded": false,
+  "reviewSource": "model",
+  "items": [{ "id": "1", "title": "", "url": "", "sourceName": "", "publishedAt": "2026-12-14", "brand": "瑞幸", "actionType": "代言" }]
 }
 ```
 
-The backend fetches 36Kr and Huxiu RSS feeds, extracts recent financing events, scores sponsor-fit heuristically, and uses MiniMax for final review when `MINIMAX_API_KEY` is available. Without a model key or when model review fails, the endpoint returns deterministic heuristic results with `reviewSource: "heuristic"`.
+Source health rule: a source is `ok` only when HTTP 200 **and** at least one item parsed. HTTP 200 with 0 items is reported as an error (`解析到 0 条（页面结构变更或反爬）`), never as "no opportunities". If every source fails, `degraded: true`.
 
-Detailed implementation notes and the latest handoff record are in `LEAD_DISCOVERY.md`.
+### POST /api/assess
+
+Request: `{ profile, candidates: [{ brand, evidence: [{ title, url, sourceName, publishedAt }] }], cooperated: ["已合作品牌"] }`
+
+- profile fields: `name` (required, ≤60), `type/city/schedule` (≤40), `audience/scale/rights` (≤300), `exclusives` (array or comma-separated, ≤10 items).
+- up to 8 candidates; up to 6 evidence items each.
+
+Rules enforced server-side after the model pass:
+
+- no evidence → tier `证据不足`, model not called, no outreach
+- brand category hits an exclusive → tier `排除` (hard veto)
+- brand in `cooperated` → tier `排除`
+- tier `值得接触` without a valid cited evidence id → downgraded to `观察` with reason `判断未引用证据，已降级`
+
+Tiers: `值得接触 / 观察 / 排除 / 证据不足`. Facts are always echoed from the input evidence; the model only judges match and writes outreach.
+
+Response: `{ assessedAt, results: [{ brand, tier, brandCategory, criteria, reasons, evidence, outreach }] }`.
 
 ## Deploy
 
-Vercel settings:
+Vercel settings: Framework `Vite`, Build Command `npm run build`, Output Directory `dist`.
 
-- Framework Preset: `Vite`
-- Build Command: `npm run build`
-- Output Directory: `dist`
-
-Deploy flow:
-
-1. Add or update environment variables in Vercel Project Settings.
+1. Add or update environment variables in Vercel Project Settings (`MINIMAX_API_KEY`, `ACCESS_CODE`).
 2. Run `npm run build` locally before deploying.
-3. Deploy with `npx vercel --prod --yes`, or push to Git if the project is connected to a repository.
-
-## Common Iterations
-
-Change page layout:
-
-- Edit `sponsorship_analyzer.jsx`.
-- Keep major layout styles near the component-level `<style>` block.
-- Keep global tokens and base controls in `src/styles.css`.
-
-Change model instructions:
-
-- Edit `promptFor(company)` in `api/analyze.js`.
-- Keep the required JSON shape stable unless the frontend is updated at the same time.
-- After changing JSON fields, also update `normalizeResult`.
-
-Add a new result field:
-
-1. Add the field to the prompt JSON in `api/analyze.js`.
-2. Normalize it in `normalizeResult`.
-3. Render it in `sponsorship_analyzer.jsx`.
-4. Run `npm run build`.
-
-Change logo or PWA icon:
-
-- Update `public/logo.svg` for the page header and favicon.
-- Regenerate `public/apple-touch-icon.png`, `public/icon-192.png`, and `public/icon-512.png` for mobile/PWA.
-- iOS may cache old home-screen icons. Delete the old home-screen shortcut and add it again after deployment.
+3. Deploy with `npx vercel --prod --yes`, or push to Git if connected.
 
 ## Verification Checklist
 
 Before calling an iteration done:
 
+- `npm test` passes (node --test).
 - `npm run build` passes.
-- `https://sponsorship-analyzer.vercel.app/` returns 200 after deploy.
-- If API or prompt changed, test `/api/analyze` with a sample brand.
-- If lead discovery changed, test `/api/discover-leads` and check the popover renders summary, source status, links, and lead actions.
-- If PWA assets changed, check `/apple-touch-icon.png` and `/manifest.webmanifest` return 200.
+- If API changed: smoke `/api/discover-brands` (sourceStatus ok + items > 0) and `/api/assess`.
+- If UI changed: open dev server, run profile → scan → assess → export once.
