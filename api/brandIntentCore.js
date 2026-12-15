@@ -1,0 +1,267 @@
+const USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36";
+const FETCH_TIMEOUT_MS = 9000;
+const MAX_ITEMS_PER_SOURCE = 12;
+const MAX_EVIDENCE_ITEMS = 14;
+
+export const SIGNAL_TYPES = ["代言", "新品", "联名", "campaign", "门店", "出海", "融资", "人事", "其他"];
+
+function decodeEntities(value) {
+  return String(value || "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)));
+}
+
+function cleanTitle(html) {
+  return decodeEntities(
+    String(html || "")
+      .replace(/<\/?(?:em|b|strong|span|mark)[^>]*>/gi, "")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatDate(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function sortByDateDesc(items) {
+  return [...items].sort((a, b) => {
+    if (a.publishedAt && b.publishedAt) return a.publishedAt < b.publishedAt ? 1 : -1;
+    if (a.publishedAt) return -1;
+    if (b.publishedAt) return 1;
+    return 0;
+  });
+}
+
+export function parseRelativeDate(text, now = new Date()) {
+  const raw = String(text || "").trim();
+  if (!raw) return null;
+
+  const full = raw.match(/(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (full) {
+    const month = Number(full[2]);
+    const day = Number(full[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${full[1]}-${pad2(month)}-${pad2(day)}`;
+    }
+  }
+
+  const monthDay = raw.match(/(\d{1,2})[-/月](\d{1,2})/);
+  if (monthDay) {
+    const month = Number(monthDay[1]);
+    const day = Number(monthDay[2]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${now.getFullYear()}-${pad2(month)}-${pad2(day)}`;
+    }
+  }
+
+  if (/今天|刚刚/.test(raw)) return formatDate(now);
+  if (/昨天/.test(raw)) return formatDate(new Date(now.getTime() - 86400000));
+  const daysAgo = raw.match(/(\d+)\s*天前/);
+  if (daysAgo) return formatDate(new Date(now.getTime() - Number(daysAgo[1]) * 86400000));
+  return null;
+}
+
+export function parseSocialBetaSearch(html, { now = new Date() } = {}) {
+  const items = [];
+  const seen = new Set();
+  const liPattern = /<li[^>]*>([\s\S]*?)<\/li>/gi;
+  let match;
+  while ((match = liPattern.exec(String(html || ""))) !== null) {
+    const chunk = match[1];
+    const linkMatch = chunk.match(/href="(https:\/\/socialbeta\.com\/(?:campaign|article)\/\d+)/i);
+    if (!linkMatch) continue;
+    const url = linkMatch[1];
+    if (seen.has(url)) continue;
+    const titleMatch = chunk.match(/<div[^>]*class="[^"]*\btit\b[^"]*"[^>]*>\s*<a[^>]*>([\s\S]*?)<\/a>/i);
+    const title = cleanTitle(titleMatch ? titleMatch[1] : "");
+    if (!title || title.length < 4) continue;
+    const dateMatch = chunk.match(/<div[^>]*class="[^"]*\bdate\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    const publishedAt = parseRelativeDate(dateMatch ? cleanTitle(dateMatch[1]) : "", now);
+    seen.add(url);
+    items.push({ title, url, sourceName: "SocialBeta", publishedAt, sourceKey: "socialbeta" });
+  }
+  return sortByDateDesc(items).slice(0, MAX_ITEMS_PER_SOURCE);
+}
+
+export function parseDigitalingSearch(html, { now = new Date() } = {}) {
+  const items = [];
+  const seen = new Set();
+  const liPattern = /<li[^>]*class="[^"]*\bflex\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
+  let match;
+  while ((match = liPattern.exec(String(html || ""))) !== null) {
+    const chunk = match[1];
+    const titleMatch = chunk.match(/<h5[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!titleMatch) continue;
+    const url = titleMatch[1];
+    const title = cleanTitle(titleMatch[2]);
+    if (!title || seen.has(url)) continue;
+    const dateMatch = chunk.match(/<span[^>]*class="[^"]*color_969[^"]*"[^>]*>\s*(20\d{2}-\d{1,2}-\d{1,2})\s*<\/span>/i);
+    const publishedAt = dateMatch ? parseRelativeDate(dateMatch[1], now) : null;
+    seen.add(url);
+    items.push({ title, url, sourceName: "数英", publishedAt, sourceKey: "digitaling" });
+  }
+  return sortByDateDesc(items).slice(0, MAX_ITEMS_PER_SOURCE);
+}
+
+export const BRAND_EVIDENCE_SOURCES = [
+  {
+    key: "socialbeta",
+    name: "SocialBeta",
+    url: (brand) => `https://socialbeta.com/search/${encodeURIComponent(brand)}`,
+    parse: parseSocialBetaSearch,
+  },
+  {
+    key: "digitaling",
+    name: "数英",
+    url: (brand) => `https://www.digitaling.com/search?kw=${encodeURIComponent(brand)}`,
+    parse: parseDigitalingSearch,
+  },
+];
+
+export async function searchBrandEvidence(brand, options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const now = options.now instanceof Date ? options.now : new Date();
+  const timeoutMs = options.timeoutMs || FETCH_TIMEOUT_MS;
+
+  const settled = await Promise.all(
+    BRAND_EVIDENCE_SOURCES.map(async (source) => {
+      const startedAt = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetchImpl(source.url(brand), {
+          headers: {
+            "User-Agent": USER_AGENT,
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+          },
+          signal: controller.signal,
+        });
+        const html = await response.text();
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const items = source.parse(html, { now, brand });
+        return {
+          items,
+          status: {
+            key: source.key,
+            name: source.name,
+            ok: items.length > 0,
+            itemCount: items.length,
+            elapsedMs: Date.now() - startedAt,
+            ...(items.length > 0 ? {} : { error: "未检索到相关条目" }),
+          },
+        };
+      } catch (error) {
+        return {
+          items: [],
+          status: {
+            key: source.key,
+            name: source.name,
+            ok: false,
+            itemCount: 0,
+            elapsedMs: Date.now() - startedAt,
+            error: error?.name === "AbortError" ? "抓取超时" : String(error?.message || error),
+          },
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  const sourceStatus = settled.map((result) => result.status);
+  return {
+    items: sortByDateDesc(settled.flatMap((result) => result.items)).slice(0, MAX_EVIDENCE_ITEMS),
+    sourceStatus,
+    degraded: sourceStatus.every((status) => !status.ok),
+  };
+}
+
+export function brandIntentPrompt({ brand, evidence = [] }) {
+  const evidenceLines = evidence.slice(0, MAX_EVIDENCE_ITEMS).map((item, index) => ({
+    id: String(index + 1),
+    title: item.title,
+    source: item.sourceName,
+    date: item.publishedAt || "",
+    url: item.url,
+  }));
+
+  return `你是娱乐/内容项目的招商顾问。请评估品牌「${brand}」当前的赞助意愿：它近期是否有主动做营销、赞助、联名、代言或新品推广的预算和动作，以及现在适不适合联系它谈合作。
+
+信息依据：
+1. 你可以联网搜索该品牌最近 90 天的公开营销动作。
+2. 下面是媒体站内检索到的近期条目（可能有缺漏）：
+${JSON.stringify(evidenceLines, null, 1)}
+
+硬性规则：
+- 事实只能来自联网搜索结果或上面的条目；查不到就写「未查到」，不得编造融资、人事、销量等数据。
+- 给不出确切来源 URL 的信号，url 留空，不要编 URL；source 写你能确认的来源名。
+- 评分是「赞助意愿」：近期有活跃投放/联名/代言/新品推广 → 高（7-10）；只有零散动作 → 中（4-6）；查不到近期动作 → 低（1-3）。
+- 每条 signals 必须贴近赞助/营销预算判断，最多 4 条；优先引用上面带 URL 的条目。
+
+严格只输出 JSON，不要 markdown：
+{"brand":"${brand}","desireScore":1到10的整数,"scoreLabel":"一句话判断，30字内","signals":[{"type":"代言|新品|联名|campaign|门店|出海|融资|人事|其他","content":"具体动作，60字内","date":"YYYY-MM-DD 或 空","source":"来源名","url":"http://... 或 空"}],"brandStrategy":"当前营销重点，1-2句","targetAudience":"目标人群，1句","timing":"为什么现在适合/不适合联系，1-2句","approach":"切入角度与话术建议，2句","redFlags":"风险或不确知信息，1句","outreach":{"wechat":"微信开场白 80-140字","emailSubject":"邮件标题 20字内","emailBody":"邮件正文 120-220字","referral":"转介绍话术 60-120字"}}`;
+}
+
+function clip(value, max) {
+  return String(value ?? "").trim().slice(0, max);
+}
+
+function safeUrl(value) {
+  const text = String(value || "").trim();
+  return /^https?:\/\//i.test(text) ? text.slice(0, 500) : "";
+}
+
+function normalizeOutreach(value) {
+  if (!value || typeof value !== "object") return null;
+  const outreach = {
+    wechat: clip(value.wechat, 300),
+    emailSubject: clip(value.emailSubject, 40),
+    emailBody: clip(value.emailBody, 500),
+    referral: clip(value.referral, 300),
+  };
+  return Object.values(outreach).some(Boolean) ? outreach : null;
+}
+
+export function normalizeBrandIntent(value, { brand } = {}) {
+  const rawScore = Number(value?.desireScore);
+  const desireScore = Number.isFinite(rawScore) ? Math.max(1, Math.min(10, Math.round(rawScore))) : 1;
+  const desireLevel = desireScore >= 7 ? "高" : desireScore >= 4 ? "中" : "低";
+  const signals = (Array.isArray(value?.signals) ? value.signals : [])
+    .map((signal) => ({
+      type: SIGNAL_TYPES.includes(signal?.type) ? signal.type : "其他",
+      content: clip(signal?.content, 80),
+      date: clip(signal?.date, 20),
+      source: clip(signal?.source, 30),
+      url: safeUrl(signal?.url),
+    }))
+    .filter((signal) => signal.content)
+    .slice(0, 5);
+
+  return {
+    brand: clip(brand, 40) || clip(value?.brand, 40),
+    desireScore,
+    desireLevel,
+    scoreLabel: clip(value?.scoreLabel, 60) || "未查到明确判断依据",
+    signals,
+    brandStrategy: clip(value?.brandStrategy, 400) || "未查到",
+    targetAudience: clip(value?.targetAudience, 400) || "未查到",
+    timing: clip(value?.timing, 400) || "未查到",
+    approach: clip(value?.approach, 500) || "未查到",
+    redFlags: clip(value?.redFlags, 300) || "未查到",
+    outreach: normalizeOutreach(value?.outreach),
+  };
+}

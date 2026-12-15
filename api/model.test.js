@@ -17,11 +17,30 @@ test("callModel returns content on success", async () => {
   const fetchImpl = async (url, options) => {
     assert.match(url, /\/chat\/completions$/);
     assert.equal(options.headers.Authorization, "Bearer test-key");
-    assert.equal(JSON.parse(options.body).enable_thinking, false);
+    const body = JSON.parse(options.body);
+    assert.equal(body.enable_thinking, false);
+    assert.equal(body.enable_search, undefined);
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "hello" } }] }) };
   };
   const content = await callModel({ messages: [{ role: "user", content: "hi" }], fetchImpl });
   assert.equal(content, "hello");
+});
+
+test("callModel enables web search when requested", async () => {
+  setKey("test-key");
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.enable_search, true);
+    assert.deepEqual(body.search_options, { forced_search: true, freshness: 180 });
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "ok" } }] }) };
+  };
+  const content = await callModel({
+    messages: [{ role: "user", content: "hi" }],
+    fetchImpl,
+    webSearch: true,
+    searchOptions: { forced_search: true, freshness: 180 },
+  });
+  assert.equal(content, "ok");
 });
 
 test("callModel throws missing_key without api key", async () => {

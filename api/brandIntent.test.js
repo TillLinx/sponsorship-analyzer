@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  brandIntentPrompt,
+  normalizeBrandIntent,
+  parseDigitalingSearch,
+  parseRelativeDate,
+  parseSocialBetaSearch,
+  searchBrandEvidence,
+} from "./brandIntentCore.js";
+
+const NOW = new Date("2026-12-15T08:00:00");
+
+test("parseRelativeDate handles relative, month-day and full dates", () => {
+  assert.equal(parseRelativeDate("昨天 13:30", NOW), "2026-12-14");
+  assert.equal(parseRelativeDate("3 天前", NOW), "2026-12-12");
+  assert.equal(parseRelativeDate("12-11", NOW), "2026-12-11");
+  assert.equal(parseRelativeDate("2026-11-10", NOW), "2026-11-10");
+  assert.equal(parseRelativeDate("", NOW), null);
+});
+
+test("parseSocialBetaSearch extracts campaign entries with relative dates", () => {
+  const html = `<ul>
+    <li><a class="pic" href="https://socialbeta.com/campaign/29227"><img src="x.jpg" /></a>
+      <div class="con">
+        <div class="tit"><a target="_blank" href="https://socialbeta.com/campaign/29227">联动沈阳保洁大叔，瑞幸也拍出老钱风了！</a></div>
+        <div class="date">昨天 13:30</div>
+      </div>
+    </li>
+    <li><a href="https://socialbeta.com/article/111558">无标题块</a></li>
+  </ul>`;
+  const items = parseSocialBetaSearch(html, { now: NOW });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, "联动沈阳保洁大叔，瑞幸也拍出老钱风了！");
+  assert.equal(items[0].url, "https://socialbeta.com/campaign/29227");
+  assert.equal(items[0].publishedAt, "2026-12-14");
+  assert.equal(items[0].sourceName, "SocialBeta");
+});
+
+test("parseDigitalingSearch extracts title, url and date", () => {
+  const html = `<ul class="nsh_con_list">
+    <li class="flex">
+      <div class="flex_1 lh_24">
+        <h5 class="substr_one"><a href="https://www.digitaling.com/articles/1621255.html" target="_blank">一眼劝退，<em>瑞幸</em>KPL联名杯丑到我不敢下嘴</a></h5>
+        <div class="flex l_center font_12"><span class="color_969 mg_r_16">2026-11-10</span></div>
+      </div>
+    </li>
+  </ul>`;
+  const items = parseDigitalingSearch(html, { now: NOW });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, "一眼劝退，瑞幸KPL联名杯丑到我不敢下嘴");
+  assert.equal(items[0].url, "https://www.digitaling.com/articles/1621255.html");
+  assert.equal(items[0].publishedAt, "2026-11-10");
+  assert.equal(items[0].sourceName, "数英");
+});
+
+test("searchBrandEvidence isolates source failures", async () => {
+  const fetchImpl = async (url) => {
+    if (url.includes("socialbeta")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          `<li><div class="tit"><a href="https://socialbeta.com/campaign/1">瑞幸新款上市</a></div><div class="date">今天</div></li>`,
+      };
+    }
+    throw new Error("HTTP 403");
+  };
+  const result = await searchBrandEvidence("瑞幸", { fetchImpl, now: NOW });
+  assert.equal(result.items.length, 1);
+  assert.equal(result.degraded, false);
+  assert.equal(result.sourceStatus.find((status) => status.key === "socialbeta").ok, true);
+  assert.equal(result.sourceStatus.find((status) => status.key === "digitaling").ok, false);
+  assert.match(result.sourceStatus.find((status) => status.key === "digitaling").error, /403/);
+});
+
+test("brandIntentPrompt embeds brand, evidence and no-fabrication rules", () => {
+  const prompt = brandIntentPrompt({
+    brand: "瑞幸",
+    evidence: [{ title: "瑞幸联名杯", sourceName: "SocialBeta", publishedAt: "2026-12-14", url: "https://socialbeta.com/campaign/1" }],
+  });
+  assert.match(prompt, /瑞幸/);
+  assert.match(prompt, /瑞幸联名杯/);
+  assert.match(prompt, /不得编造/);
+  assert.match(prompt, /desireScore/);
+});
+
+test("normalizeBrandIntent clamps score, derives level and sanitizes fields", () => {
+  const result = normalizeBrandIntent(
+    {
+      desireScore: 12,
+      scoreLabel: "高频联名，预算活跃",
+      signals: [
+        { type: "联名", content: "与 KPL 联名", date: "2026-12-01", source: "腾讯新闻", url: "https://example.com/1" },
+        { type: "野路子", content: "未知类型信号", url: "javascript:alert(1)" },
+        { type: "", content: "" },
+      ],
+      brandStrategy: "高频联名与新品",
+      outreach: { wechat: "你好", emailSubject: "", emailBody: "", referral: "" },
+    },
+    { brand: "瑞幸" }
+  );
+  assert.equal(result.brand, "瑞幸");
+  assert.equal(result.desireScore, 10);
+  assert.equal(result.desireLevel, "高");
+  assert.equal(result.signals.length, 2);
+  assert.equal(result.signals[1].type, "其他");
+  assert.equal(result.signals[1].url, "");
+  assert.equal(result.targetAudience, "未查到");
+  assert.equal(result.outreach.wechat, "你好");
+});
+
+test("normalizeBrandIntent maps mid and low scores", () => {
+  const mid = normalizeBrandIntent({ desireScore: 5 }, { brand: "A" });
+  const low = normalizeBrandIntent({ desireScore: 2, outreach: null }, { brand: "B" });
+  assert.equal(mid.desireLevel, "中");
+  assert.equal(low.desireLevel, "低");
+  assert.equal(low.outreach, null);
+});

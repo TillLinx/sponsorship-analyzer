@@ -2,34 +2,38 @@
 
 ## What this is
 
-IP-side sponsor lead tool: fill a project profile → scan marketing-press brand actions → get an evidence-backed contact shortlist → export a forwardable report.
+Sponsorship intelligence tool for two lines only:
 
-Design spec: `docs/specs/2026-12-15-sponsor-lead-v1-design.md`. Plan: `docs/plans/2026-12-15-sponsor-lead-v1-plan.md`.
-UI design contract: `docs/DESIGN.md` (产出契约). Before any frontend change, read it together with the in-house design baseline `C:\Users\Admin\Documents\Personal-System\knowledge\ai\design-system.md` and taste ledger `C:\Users\Admin\Documents\Personal-System\knowledge\ai\design-taste.md`. Do not load external design skills such as `frontend-design`.
+1. **查品牌** — input one brand → judge its current sponsorship desire (1–10) from recent public marketing actions, with signals, judgment basis, approach and outreach scripts.
+2. **找潜在品牌** — pull the four marketing-press sources → extract brands and actions → rank and analyze which brands are potential sponsors (`优先联系 / 观察 / 暂缓`).
+
+Design spec history: `docs/specs/2026-12-15-sponsor-lead-v1-design.md` (superseded product shape), `docs/DESIGN.md` (current UI contract).
+UI design contract: `docs/DESIGN.md`. Before any frontend change, read it together with the in-house design baseline `C:\Users\Admin\Documents\Personal-System\knowledge\ai\design-system.md` and taste ledger `C:\Users\Admin\Documents\Personal-System\knowledge\ai\design-taste.md`. Do not load external design skills such as `frontend-design`.
 
 ## Hard Invariants
 
-- **Facts come only from crawl.** Evidence = title + url + sourceName + publishedAt. The model only judges fit and writes outreach, citing evidence ids. It must never add facts outside the input (no funding, headcount, sales…).
+- **Facts come only from crawl or web search.** Never invent funding, headcount, sales, URLs or sources. Fields with no evidence are written `未查到`. Signals without a confirmed URL leave `url` empty.
 - **Source health = HTTP 200 AND parsed items > 0.** A source that returns 0 items is `ok: false` with a reason, never "no opportunities". All sources failing → `degraded: true`.
-- **Exclusivity is a hard veto**, not a score deduction. Cooperated brands → `排除`.
-- **No citation, no recommendation.** `值得接触` needs a valid evidence id and at least one evidence dated within 7 days; otherwise downgraded to `观察`.
-- **Tiers**: `值得接触 / 观察 / 排除 / 证据不足`. No numeric score.
-- **Access gate**: `ACCESS_CODE` env → header `x-access-code`. Rate limit 20/min/IP. Input caps live in `api/assessCore.js`.
+- **Line 1 web search is grounded**: Bailian chat completions with `enable_search: true`, `search_options.forced_search: true`, `freshness: 180`, `enable_thinking: false`.
+- **Line 2 citation rule**: `优先联系` must cite at least one valid evidence id of that brand; otherwise downgraded to `观察`. Non-brand entities (agencies, media, industry bodies) → `暂缓`.
+- **Tiers**: potential brands `优先联系 / 观察 / 暂缓`; brand desire levels `高 / 中 / 低` derived server-side from `desireScore` (7–10 / 4–6 / 1–3).
+- **Access gate**: `ACCESS_CODE` env → header `x-access-code`. Rate limit 20/min/IP. Input caps live in `api/brandIntentCore.js` and `api/potentialBrandsCore.js`.
 - **Errors are classified**: `invalid_input` 400, `unauthorized` 401, `rate_limited` 429, `model_timeout` 504, `model_failed` 502, `missing_key` 500.
-- **Timeouts**: crawl 8s/source, model 25s, frontend fetch 45s + cancel.
-- **No server-side user data.** Profile, cooperated brands, access code live in browser localStorage. No accounts, no CRM, no auto outreach.
+- **Timeouts**: crawl 8–9s/source, brand-intent model 42s (web search), potential-brands review/analysis 25s, frontend fetch 58s + cancel.
+- **No server-side user data.** Access code and recent brand searches live in browser localStorage. No accounts, no CRM, no auto outreach.
 
 ## Scope Notes
 
-- Axis B (financing-news discovery) is deferred: the 36Kr feed is anti-bot dead and reachable RSS feeds carry no financing events. Old implementation stays in git history (`b365d53`).
-- Brand-side (post-campaign measurement) is a separate line, out of scope here.
-- Mainland-China domain reachability is deliberately not handled (user decision 2026-12-15): friends who cannot open the URL are simply not probed.
+- Old product shape (project profile → 5-criteria assess → export report) is retired (git history `21a0a1b` and earlier).
+- Old RSS financing feeds: 36Kr feed is anti-bot dead; 虎嗅/钛媒体 RSS are alive but low-density and not wired into line 2.
+- Brand search evidence: SocialBeta site search + 数英 site search (数英 may return 403 from Vercel) + Bailian web search.
+- Mainland-China domain reachability is deliberately not handled (user decision 2026-12-15).
 
 ## Verification
 
-- `npm test` — node --test (api/assess.test.js, discoverBrands.test.js, guard.test.js, model.test.js). Must stay green.
+- `npm test` — node --test (api/brandIntent.test.js, potentialBrands.test.js, discoverBrands.test.js, guard.test.js, model.test.js). Must stay green.
 - `npm run build` — vite build.
-- Live smoke: `POST /api/discover-brands` → sourceStatus all ok, items > 0; `POST /api/assess` with an evidence-less candidate → tier `证据不足`.
+- Live smoke: `POST /api/brand-intent {brand:"瑞幸"}` → `result.desireScore` 1–10, signals/sourceStatus present; `POST /api/potential-brands {}` → `results` non-empty, tiers valid.
 
 ## Conventions
 

@@ -1,22 +1,25 @@
 # Sponsorship Analyzer
 
-给 IP 方（找赞助的人）用的赞助线索工具：填一次项目档案 → 扫描营销媒体的品牌动作 → 按判据给出带证据的接触名单 → 导出可转发的报告。
+赞助情报工具，只有两条线：
+
+1. **查品牌**：输入一个品牌名 → 联网检索最近 90 天公开动作 → 判断这个品牌当前的赞助意愿（1–10），给出来源信号、判断依据、切入角度和开场话术。
+2. **找潜在品牌**：拉取数英、广告门、SocialBeta、梅花网最近的品牌动作 → 自动整理品牌 → 分析哪些是值得联系的潜在赞助品牌（优先联系 / 观察 / 暂缓）。
 
 前端是 React + Vite，后端是 Vercel Serverless Function（Node ESM），模型走阿里云百炼 OpenAI-compatible chat completions（Token Plan 端点，默认模型 DeepSeek-V4.1-Flash-1214）。
 
-设计与决策记录：`docs/specs/2026-12-15-sponsor-lead-v1-design.md`。界面契约：`docs/DESIGN.md`。
+界面契约：`docs/DESIGN.md`。旧版项目档案/评估流程的 spec 与 plan 保留在 `docs/specs/`、`docs/plans/` 作历史记录。
 
 ## Project Map
 
-- `sponsorship_analyzer.jsx`: main UI — three-step flow (profile → find brands → results), text/HTML report export, access-code gate.
+- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 找潜在品牌), access-code gate, recent searches.
 - `src/main.jsx`: React entry.
-- `src/styles.css`: design tokens and full UI styles (neutral grays, verdict colors only).
-- `api/discover-brands.js` + `api/discoverBrandsCore.js`: scan 数英 / 广告门 / SocialBeta / 梅花网 list pages for recent brand actions; source health; model pass that extracts brand + action type.
-- `api/assess.js` + `api/assessCore.js`: validate request, evaluate candidates against the project profile (5 criteria, hard exclusivity veto, 4 tiers), evidence-citation rules.
-- `api/model.js`: shared Bailian model caller with timeout and classified errors.
+- `src/styles.css`: design tokens and full UI styles (dark masthead, neutral base, verdict colors).
+- `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search, web search model call, normalization.
+- `api/potential-brands.js` + `api/potentialBrandsCore.js` + `api/discoverBrandsCore.js`: line 2 — four-source list crawl, brand review, candidate ranking and potential-sponsor analysis.
+- `api/model.js`: shared Bailian model caller with timeout, classified errors, optional web search.
 - `api/guard.js`: access code, per-IP rate limit, error body helper.
-- `docs/DESIGN.md`: UI contract (flow, palette, type scale, signature verdict slip).
-- `docs/specs/`, `docs/plans/`: design spec and implementation plan.
+- `docs/DESIGN.md`: UI contract (two-line layout, palette, type scale, states).
+- `docs/specs/`, `docs/plans/`: historical design records.
 
 ## Local Development
 
@@ -47,49 +50,65 @@ Error codes: `invalid_input` 400, `unauthorized` 401, `rate_limited` 429, `model
 
 Rate limit: 20 requests / minute / IP (in-memory per serverless instance).
 
-### POST /api/discover-brands
+### POST /api/brand-intent
 
-Fetches four marketing-press list pages (数英、广告门、SocialBeta、梅花网), parses article links + nearby dates, then asks the model to extract `brand` and `actionType` (`代言|新品|联名|campaign|出海|门店|其他`) for up to 30 titles.
+Request: `{ "brand": "瑞幸" }` (1–40 chars).
+
+Flow: parallel site search on SocialBeta (`/search/<brand>`) and 数英 (`/search?kw=<brand>`); then one Bailian call with web search enabled (`enable_search: true`, `forced_search: true`, `freshness: 180`, `enable_thinking: false`). Facts must come only from these sources; missing fields are `未查到`.
 
 Response:
 
 ```json
 {
-  "generatedAt": "2026-12-15T00:00:00.000Z",
-  "sourceStatus": [{ "key": "digitaling", "name": "数英", "ok": true, "itemCount": 30 }],
+  "checkedAt": "2026-12-15T09:30:00.000Z",
+  "brand": "瑞幸",
+  "result": {
+    "brand": "瑞幸",
+    "desireScore": 8,
+    "desireLevel": "高",
+    "scoreLabel": "高频联名 + 新品推广，营销预算活跃",
+    "signals": [{ "type": "联名", "content": "", "date": "2026-12-07", "source": "SocialBeta", "url": "https://..." }],
+    "brandStrategy": "", "targetAudience": "", "timing": "", "approach": "", "redFlags": "",
+    "outreach": { "wechat": "", "emailSubject": "", "emailBody": "", "referral": "" }
+  },
+  "evidence": [{ "title": "", "url": "", "sourceName": "SocialBeta", "publishedAt": "2026-12-14" }],
+  "sourceStatus": [{ "key": "socialbeta", "name": "SocialBeta", "ok": true, "itemCount": 12 }],
   "degraded": false,
-  "reviewSource": "model",
-  "items": [{ "id": "1", "title": "", "url": "", "sourceName": "", "publishedAt": "2026-12-14", "brand": "瑞幸", "actionType": "代言", "reviewed": true }]
+  "webSearch": true
 }
 ```
 
-`reviewed` marks items a model batch actually processed; the UI separates unreviewed titles (beyond the 60-item cap or failed batches) from reviewed ones with no brand.
+### POST /api/potential-brands
 
-Source health rule: a source is `ok` only when HTTP 200 **and** at least one item parsed. HTTP 200 with 0 items is reported as an error (`解析到 0 条（页面结构变更或反爬）`), never as "no opportunities". If every source fails, `degraded: true`.
+Request: `{}`.
 
-### POST /api/assess
+Flow: crawl four list pages (数英 / 广告门 / SocialBeta / 梅花网) → model brand review of the newest 60 items in two batches of 30 → rank candidate brands (action priority 代言 > 联名 > 新品 > campaign > 出海 > 门店 > 其他, dedupe, top 10, up to 4 items each) → model analysis → validated results.
 
-Request: `{ profile, candidates: [{ brand, evidence: [{ title, url, sourceName, publishedAt }] }], cooperated: ["已合作品牌"] }`
+Response:
 
-- profile fields: `name` (required, ≤60), `type/city/schedule` (≤40), `audience/scale/rights` (≤300), `exclusives` (array or comma-separated, ≤10 items).
-- up to 8 candidates; up to 6 evidence items each.
+```json
+{
+  "generatedAt": "2026-12-15T09:35:00.000Z",
+  "sourceStatus": [{ "key": "adquan", "name": "广告门", "ok": true, "itemCount": 40 }],
+  "degraded": false,
+  "reviewSource": "model",
+  "analysisSource": "model",
+  "itemCount": 106,
+  "brandCount": 34,
+  "results": [{
+    "brand": "瑞幸", "tier": "优先联系", "category": "咖啡饮品",
+    "whyNow": "", "angle": "",
+    "evidence": [{ "idx": "1", "title": "", "url": "", "sourceName": "广告门", "publishedAt": "2026-12-14", "actionType": "代言" }],
+    "evidenceIds": ["1"]
+  }]
+}
+```
 
-Rules enforced server-side after the model pass:
-
-- no evidence → tier `证据不足`, model not called, no outreach
-- brand category, brand name, or evidence title hits an exclusive → tier `排除` (hard veto)
-- brand in `cooperated` → tier `排除`
-- tier `值得接触` without a valid cited evidence id → downgraded to `观察` with reason `判断未引用证据，已降级`
-- tier `值得接触` without at least one evidence date within 7 days → downgraded to `观察`
-- model result is matched by candidate `id` (brand-name fallback); missing or mismatched output becomes `观察` with an explicit reason, not a fabricated `中` rating
-
-Tiers: `值得接触 / 观察 / 排除 / 证据不足`. Facts are always echoed from the input evidence; the model only judges match and writes outreach.
-
-Response: `{ assessedAt, results: [{ brand, tier, brandCategory, criteria, reasons, evidence, evidenceIds, outreach }] }`.
+Rules enforced server-side: source `ok` only when HTTP 200 and items > 0; `优先联系` without a valid cited evidence id is downgraded to `观察`; non-brand entities should be `暂缓`; missing model output degrades to `观察` with an explicit reason.
 
 ## Deploy
 
-Vercel settings: Framework `Vite`, Build Command `npm run build`, Output Directory `dist`.
+Vercel settings: Framework `Vite`, Build Command `npm run build`, Output Directory `dist`; `api/*.js` maxDuration 60.
 
 1. Add or update environment variables in Vercel Project Settings (`BAILIAN_API_KEY`, `ACCESS_CODE`).
 2. Run `npm run build` locally before deploying.
@@ -97,9 +116,7 @@ Vercel settings: Framework `Vite`, Build Command `npm run build`, Output Directo
 
 ## Verification Checklist
 
-Before calling an iteration done:
-
 - `npm test` passes (node --test).
 - `npm run build` passes.
-- If API changed: smoke `/api/discover-brands` (sourceStatus ok + items > 0) and `/api/assess`.
-- If UI changed: open dev server, run profile → scan → assess → export once.
+- If API changed: smoke `/api/brand-intent` (`{brand:"瑞幸"}` → score + signals + sourceStatus) and `/api/potential-brands` (results non-empty, valid tiers).
+- If UI changed: browser-check both tabs at 1440 / 1024 / 390, plus check → copy, potential → "查它的赞助意愿" cross-link.

@@ -42,9 +42,17 @@ export async function callModel({
   temperature = 0.3,
   timeoutMs = 25000,
   fetchImpl = fetch,
+  webSearch = false,
+  searchOptions = null,
 }) {
   const { apiKey, baseUrl, model } = modelConfig();
   if (!apiKey) throw new ModelError("missing_key", "BAILIAN_API_KEY is not configured");
+
+  const body = { model, messages, max_tokens: maxTokens, temperature, enable_thinking: false };
+  if (webSearch) {
+    body.enable_search = true;
+    body.search_options = searchOptions || { forced_search: true, freshness: 180 };
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -52,7 +60,7 @@ export async function callModel({
     const response = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature, enable_thinking: false }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     const data = await response.json().catch(() => ({}));
