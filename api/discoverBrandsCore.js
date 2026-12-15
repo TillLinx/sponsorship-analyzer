@@ -227,6 +227,8 @@ export function brandReviewPrompt(items) {
   const sample = (items || []).slice(0, 30).map((item) => ({ id: item.id, title: item.title }));
   return `下面是从营销媒体列表页抓到的标题。只做整理：为每条抽出一个品牌名和一个动作类型。不得补充标题里没有的信息。
 
+brand 只填发起该动作的商业品牌名，使用最常见写法；媒体、代理商、行业、活动名称、人物不算品牌。判断不出品牌时填 ""。
+
 动作类型只能是：代言、新品、联名、campaign、出海、门店、其他。
 
 严格只输出 JSON：

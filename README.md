@@ -4,18 +4,18 @@
 
 前端是 React + Vite，后端是 Vercel Serverless Function（Node ESM），模型走阿里云百炼 OpenAI-compatible chat completions（Token Plan 端点，默认模型 DeepSeek-V4.1-Flash-1214）。
 
-设计与决策记录：`docs/specs/2026-12-15-sponsor-lead-v1-design.md`
+设计与决策记录：`docs/specs/2026-12-15-sponsor-lead-v1-design.md`。界面契约：`docs/DESIGN.md`。
 
 ## Project Map
 
-- `sponsorship_analyzer.jsx`: main UI — project profile form, brand-action scan, assessment results, text/HTML report export, access-code gate.
+- `sponsorship_analyzer.jsx`: main UI — three-step flow (profile → find brands → results), text/HTML report export, access-code gate.
 - `src/main.jsx`: React entry.
-- `src/styles.css`: global tokens and base input/button styles.
-- `src/icons.jsx`: generated inline Tabler SVG icon set (only icons in use).
+- `src/styles.css`: design tokens and full UI styles (neutral grays, verdict colors only).
 - `api/discover-brands.js` + `api/discoverBrandsCore.js`: scan 数英 / 广告门 / SocialBeta / 梅花网 list pages for recent brand actions; source health; model pass that extracts brand + action type.
 - `api/assess.js` + `api/assessCore.js`: validate request, evaluate candidates against the project profile (5 criteria, hard exclusivity veto, 4 tiers), evidence-citation rules.
 - `api/model.js`: shared Bailian model caller with timeout and classified errors.
 - `api/guard.js`: access code, per-IP rate limit, error body helper.
+- `docs/DESIGN.md`: UI contract (flow, palette, type scale, signature verdict slip).
 - `docs/specs/`, `docs/plans/`: design spec and implementation plan.
 
 ## Local Development
@@ -59,9 +59,11 @@ Response:
   "sourceStatus": [{ "key": "digitaling", "name": "数英", "ok": true, "itemCount": 30 }],
   "degraded": false,
   "reviewSource": "model",
-  "items": [{ "id": "1", "title": "", "url": "", "sourceName": "", "publishedAt": "2026-12-14", "brand": "瑞幸", "actionType": "代言" }]
+  "items": [{ "id": "1", "title": "", "url": "", "sourceName": "", "publishedAt": "2026-12-14", "brand": "瑞幸", "actionType": "代言", "reviewed": true }]
 }
 ```
+
+`reviewed` marks items a model batch actually processed; the UI separates unreviewed titles (beyond the 60-item cap or failed batches) from reviewed ones with no brand.
 
 Source health rule: a source is `ok` only when HTTP 200 **and** at least one item parsed. HTTP 200 with 0 items is reported as an error (`解析到 0 条（页面结构变更或反爬）`), never as "no opportunities". If every source fails, `degraded: true`.
 
@@ -75,13 +77,15 @@ Request: `{ profile, candidates: [{ brand, evidence: [{ title, url, sourceName, 
 Rules enforced server-side after the model pass:
 
 - no evidence → tier `证据不足`, model not called, no outreach
-- brand category hits an exclusive → tier `排除` (hard veto)
+- brand category, brand name, or evidence title hits an exclusive → tier `排除` (hard veto)
 - brand in `cooperated` → tier `排除`
 - tier `值得接触` without a valid cited evidence id → downgraded to `观察` with reason `判断未引用证据，已降级`
+- tier `值得接触` without at least one evidence date within 7 days → downgraded to `观察`
+- model result is matched by candidate `id` (brand-name fallback); missing or mismatched output becomes `观察` with an explicit reason, not a fabricated `中` rating
 
 Tiers: `值得接触 / 观察 / 排除 / 证据不足`. Facts are always echoed from the input evidence; the model only judges match and writes outreach.
 
-Response: `{ assessedAt, results: [{ brand, tier, brandCategory, criteria, reasons, evidence, outreach }] }`.
+Response: `{ assessedAt, results: [{ brand, tier, brandCategory, criteria, reasons, evidence, evidenceIds, outreach }] }`.
 
 ## Deploy
 

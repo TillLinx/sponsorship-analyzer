@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "./src/icons.jsx";
 
 const PROFILE_KEY = "sponsorship-analyzer:profile";
 const COOPERATED_KEY = "sponsorship-analyzer:cooperated";
@@ -18,11 +17,18 @@ const EMPTY_PROFILE = {
 
 const TIER_ORDER = ["值得接触", "观察", "排除", "证据不足"];
 
-const TIER_STYLES = {
-  值得接触: { background: "var(--color-background-success)", border: "var(--color-border-success)", color: "var(--color-text-success)" },
-  观察: { background: "var(--color-background-warning)", border: "var(--color-border-warning)", color: "var(--color-text-warning)" },
-  排除: { background: "var(--color-background-danger)", border: "var(--color-border-danger)", color: "var(--color-text-danger)" },
-  证据不足: { background: "var(--color-background-secondary)", border: "var(--color-border-secondary)", color: "var(--color-text-secondary)" },
+const TIER_TONE = {
+  值得接触: "tone-ok",
+  观察: "tone-warn",
+  排除: "tone-bad",
+  证据不足: "tone-mut",
+};
+
+const TIER_CARD = {
+  值得接触: "card-ok",
+  观察: "card-warn",
+  排除: "card-bad",
+  证据不足: "card-mut",
 };
 
 const ERROR_HINTS = {
@@ -43,15 +49,17 @@ const OUTREACH_ITEMS = [
   ["referral", "转介绍话术"],
 ];
 
-const PROFILE_FIELDS = [
-  { key: "name", label: "项目名（必填）", placeholder: "例如：XX 电子音乐节", maxLength: 60 },
+const PROFILE_BASIC_FIELDS = [
+  { key: "name", label: "项目名", placeholder: "例如：XX 电子音乐节", maxLength: 60, required: true },
   { key: "type", label: "类型", placeholder: "音乐节 / 演出 / 赛事 / 内容 IP", maxLength: 40 },
   { key: "city", label: "城市", placeholder: "例如：成都", maxLength: 40 },
   { key: "schedule", label: "档期", placeholder: "例如：2026-06", maxLength: 40 },
-  { key: "audience", label: "观众画像", placeholder: "年龄、性别、城市层级…", maxLength: 300, textarea: true },
-  { key: "scale", label: "量级", placeholder: "现场人数、线上曝光…", maxLength: 300, textarea: true },
-  { key: "rights", label: "权益包", placeholder: "可给的露出位与形式：冠名、展位、联名…", maxLength: 300, textarea: true },
-  { key: "exclusives", label: "已签独家品类", placeholder: "逗号分隔，例如：啤酒，饮料", maxLength: 200 },
+];
+
+const PROFILE_DETAIL_FIELDS = [
+  { key: "audience", label: "观众画像", placeholder: "年龄、性别、城市层级…", maxLength: 300, span: true },
+  { key: "scale", label: "量级", placeholder: "现场人数、线上曝光…", maxLength: 300 },
+  { key: "rights", label: "权益包", placeholder: "可给的露出位与形式：冠名、展位、联名…", maxLength: 300 },
 ];
 
 function readStorage(key, fallback) {
@@ -169,10 +177,47 @@ function profileMeta(profile) {
   return [profile.type, profile.city, profile.schedule].filter(Boolean).join(" · ");
 }
 
-function buildReportText({ profile, results, assessedAt }) {
+function formatSourceCoverage(sourceStatus) {
+  const list = Array.isArray(sourceStatus) ? sourceStatus : [];
+  const ok = list.filter((source) => source.ok).map((source) => `${source.name} ${source.itemCount} 条`);
+  const bad = list.filter((source) => !source.ok).map((source) => `${source.name} 不可用`);
+  return [...ok, ...bad].join("、") || "无";
+}
+
+function isCooperatedBrand(brand, cooperated) {
+  const target = String(brand || "").trim().toLowerCase();
+  if (!target) return false;
+  return (cooperated || []).some((item) => String(item || "").trim().toLowerCase() === target);
+}
+
+function applyCooperatedResults(results, cooperated) {
+  const rank = { 值得接触: 0, 观察: 1, 排除: 2, 证据不足: 3 };
+  return (results || [])
+    .map((result) => {
+      const wasHit = Boolean(result.criteria?.cooperation?.hit);
+      const nowHit = isCooperatedBrand(result.brand, cooperated);
+      if (nowHit === wasHit) {
+        return wasHit
+          ? result
+          : { ...result, criteria: { ...result.criteria, cooperation: { hit: false, reason: "" } } };
+      }
+      if (!nowHit) return result;
+      return {
+        ...result,
+        tier: result.tier === "证据不足" ? "证据不足" : "排除",
+        criteria: { ...result.criteria, cooperation: { hit: true, reason: "已标记为已合作" } },
+        outreach: null,
+      };
+    })
+    .sort((a, b) => (rank[a.tier] ?? 9) - (rank[b.tier] ?? 9));
+}
+
+function buildReportText({ profile, results, assessedAt, scan }) {
   const lines = ["赞助线索报告"];
   lines.push(`项目：${profile.name}${profileMeta(profile) ? `（${profileMeta(profile)}）` : ""}`);
   lines.push(`数据时点：${formatUtc8(assessedAt)}`);
+  if (scan?.generatedAt) lines.push(`扫描时点：${formatUtc8(scan.generatedAt)}`);
+  if (scan?.sourceStatus) lines.push(`扫描来源：${formatSourceCoverage(scan.sourceStatus)}`);
   lines.push("");
 
   for (const tier of TIER_ORDER) {
@@ -183,7 +228,8 @@ function buildReportText({ profile, results, assessedAt }) {
       lines.push(`- ${result.brand}${result.brandCategory ? `｜${result.brandCategory}` : ""}`);
       for (const reason of result.reasons || []) lines.push(`  理由：${reason}`);
       for (const evidence of result.evidence || []) {
-        lines.push(`  证据：${evidence.sourceName || "来源"}${evidence.publishedAt ? ` · ${evidence.publishedAt}` : ""} · ${evidence.title}`);
+        const num = evidence.idx ? `#${evidence.idx}` : "";
+        lines.push(`  证据${num}：${evidence.sourceName || "来源"}${evidence.publishedAt ? ` · ${evidence.publishedAt}` : ""} · ${evidence.title}`);
         lines.push(`        ${evidence.url}`);
       }
       if (result.outreach) {
@@ -196,11 +242,19 @@ function buildReportText({ profile, results, assessedAt }) {
   }
 
   lines.push("——");
+  lines.push("证据来自营销媒体列表页标题与链接，日期取自列表页，可能缺失。");
   lines.push("本报告由 AI 辅助整理，经人工校验后交付。未获取 ≠ 不存在。");
   return lines.join("\n");
 }
 
-function buildReportHtml({ profile, results, assessedAt }) {
+function buildReportHtml({ profile, results, assessedAt, scan }) {
+  const scanMeta = scan?.generatedAt
+    ? `<br/>扫描时点：${escapeHtml(formatUtc8(scan.generatedAt))}`
+    : "";
+  const sourceMeta = scan?.sourceStatus
+    ? `<br/>扫描来源：${escapeHtml(formatSourceCoverage(scan.sourceStatus))}`
+    : "";
+
   const tierBlocks = TIER_ORDER.map((tier) => {
     const group = results.filter((result) => result.tier === tier);
     if (!group.length) return "";
@@ -210,7 +264,8 @@ function buildReportHtml({ profile, results, assessedAt }) {
         const evidence = (result.evidence || [])
           .map((item) => {
             const meta = [item.sourceName, item.publishedAt].filter(Boolean).join(" · ");
-            return `<div class="ev"><a href="${escapeHtml(safeHref(item.url))}" target="_blank" rel="noreferrer">${escapeHtml(item.title)}</a><span>${escapeHtml(meta)}</span></div>`;
+            const num = item.idx ? `<span class="num">#${escapeHtml(item.idx)}</span>` : "";
+            return `<div class="ev">${num}<a href="${escapeHtml(safeHref(item.url))}" target="_blank" rel="noreferrer">${escapeHtml(item.title)}</a><span>${escapeHtml(meta)}</span></div>`;
           })
           .join("");
         const outreach = result.outreach
@@ -236,66 +291,95 @@ function buildReportHtml({ profile, results, assessedAt }) {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>赞助线索报告 · ${escapeHtml(profile.name)}</title>
 <style>
-  body { margin: 0; padding: 28px 20px 60px; background: #f6f8f7; color: #16211f; font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; line-height: 1.65; }
+  body { margin: 0; padding: 28px 20px 60px; background: #ffffff; color: #1a1d21; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.65; }
   main { max-width: 760px; margin: 0 auto; }
   h1 { font-size: 20px; margin: 0 0 4px; }
-  .meta { color: #697571; font-size: 12px; margin: 0 0 20px; }
+  .meta { color: #5f6670; font-size: 12px; margin: 0 0 20px; }
   h2 { font-size: 15px; margin: 26px 0 10px; }
-  h2 span { color: #697571; font-weight: 400; font-size: 12px; }
-  .card { background: #fff; border: 1px solid #dde5e2; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+  h2 span { color: #5f6670; font-weight: 400; font-size: 12px; }
+  .card { background: #ffffff; border: 1px solid #e3e6ea; border-radius: 6px; padding: 14px 16px; margin-bottom: 10px; }
   .card h3 { font-size: 15px; margin: 0 0 8px; }
-  .card h3 small { color: #697571; font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .card h3 small { color: #5f6670; font-weight: 400; font-size: 12px; margin-left: 6px; }
   .reasons { margin: 0 0 10px; padding-left: 18px; font-size: 13px; }
   .ev { font-size: 12px; margin-bottom: 4px; }
-  .ev a { color: #0f766e; word-break: break-all; }
-  .ev span { color: #697571; margin-left: 6px; }
-  .outreach { border-top: 1px dashed #dde5e2; margin-top: 10px; padding-top: 8px; font-size: 13px; }
-  .outreach b { font-size: 12px; color: #697571; }
+  .ev a { color: #3d434b; word-break: break-all; }
+  .ev span { color: #5f6670; margin-left: 6px; }
+  .ev .num { margin: 0 4px 0 0; }
+  .outreach { border-top: 1px dashed #d3d7dd; margin-top: 10px; padding-top: 8px; font-size: 13px; }
+  .outreach b { font-size: 12px; color: #5f6670; }
   .outreach p { margin: 2px 0 8px; white-space: pre-wrap; }
-  footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #dde5e2; color: #697571; font-size: 12px; }
+  footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #e3e6ea; color: #5f6670; font-size: 12px; }
 </style>
 </head>
 <body>
 <main>
   <h1>赞助线索报告 · ${escapeHtml(profile.name)}</h1>
-  <p class="meta">${escapeHtml(profileMeta(profile))}<br/>数据时点：${escapeHtml(formatUtc8(assessedAt))}</p>
+  <p class="meta">${escapeHtml(profileMeta(profile))}<br/>数据时点：${escapeHtml(formatUtc8(assessedAt))}${scanMeta}${sourceMeta}</p>
   ${tierBlocks}
-  <footer>本报告由 AI 辅助整理，经人工校验后交付。未获取 ≠ 不存在。<br/>数据时点：${escapeHtml(formatUtc8(assessedAt))}</footer>
+  <footer>本报告由 AI 辅助整理，经人工校验后交付。未获取 ≠ 不存在。<br/>证据来自营销媒体列表页标题与链接，日期取自列表页，可能缺失。<br/>数据时点：${escapeHtml(formatUtc8(assessedAt))}</footer>
 </main>
 </body>
 </html>`;
 }
 
+function StepRail({ steps, current, onSelect }) {
+  return (
+    <nav className="step-rail" aria-label="流程步骤">
+      {steps.map((step, index) => {
+        const active = step.key === current;
+        return (
+          <button
+            key={step.key}
+            type="button"
+            className={`step${active ? " step-active" : ""}`}
+            onClick={() => onSelect(step.key)}
+            aria-current={active ? "step" : undefined}
+          >
+            <span className="step-index">{index + 1}</span>
+            <span className="step-body">
+              <span className="step-label">{step.label}</span>
+              <span className="step-hint">{step.hint}</span>
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 function ScanRow({ item, selectable, selected, onToggle }) {
   return (
-    <li className="sa-item-row">
-      {selectable && <input type="checkbox" checked={selected} onChange={() => onToggle(item.id)} />}
-      <div className="sa-item-main">
-        <div className="sa-item-title">
-          {item.brand ? <strong>{item.brand}</strong> : null}
-          {item.brand ? " · " : ""}
+    <li className="scan-row">
+      {selectable && (
+        <input
+          type="checkbox"
+          className="scan-check"
+          checked={selected}
+          onChange={() => onToggle(item.id)}
+          aria-label={`选择 ${item.brand || item.title}`}
+        />
+      )}
+      <div className="scan-main">
+        <span className="scan-title">
+          {item.brand && <strong>{item.brand}</strong>}
+          {item.brand && <span className="scan-sep">·</span>}
           {item.title}
-        </div>
-        <div className="sa-item-meta">
-          {item.actionType && <span className="sa-badge">{item.actionType}</span>}
+        </span>
+        <span className="scan-meta">
+          {item.actionType && <span className="tag">{item.actionType}</span>}
           <span>{item.sourceName}</span>
           <span>{item.publishedAt || "日期未知"}</span>
-          <a className="sa-item-link" href={safeHref(item.url)} target="_blank" rel="noreferrer">
-            原文 <Icon name="external-link" size={11} />
+          <a href={safeHref(item.url)} target="_blank" rel="noreferrer">
+            原文 ↗
           </a>
-        </div>
+        </span>
       </div>
     </li>
   );
 }
 
 function TierBadge({ tier }) {
-  const style = TIER_STYLES[tier] || TIER_STYLES["证据不足"];
-  return (
-    <span className="sa-tier-badge" style={{ background: style.background, borderColor: style.border, color: style.color }}>
-      {tier}
-    </span>
-  );
+  return <span className={`tier-badge ${TIER_TONE[tier] || "tone-mut"}`}>{tier}</span>;
 }
 
 function CriteriaRows({ result }) {
@@ -308,81 +392,85 @@ function CriteriaRows({ result }) {
     ["已合作", criteria.cooperation?.hit ? "是" : "否", criteria.cooperation?.reason],
   ];
   return (
-    <div className="sa-crit">
-      {rows.map(([label, level, reason]) => (
-        <div className="sa-crit-row" key={label}>
-          <span className="sa-crit-label">{label}</span>
-          <span className="sa-crit-level">{level || "—"}</span>
-          <span className="sa-crit-reason">{reason}</span>
+    <dl className="criteria">
+      {rows.map(([label, value, reason]) => (
+        <div className="criteria-row" key={label}>
+          <dt>{label}</dt>
+          <dd className="criteria-value">{value || "—"}</dd>
+          <dd className="criteria-reason">{reason || ""}</dd>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 
 function ResultCard({ result, cooperated, onToggleCooperated, onCopy, copiedKey }) {
-  const isCooperated = cooperated.includes(result.brand);
+  const isCooperated = isCooperatedBrand(result.brand, cooperated);
   return (
-    <article className="sa-rescard">
-      <div className="sa-res-head">
-        <div className="sa-res-title">
-          <strong>{result.brand}</strong>
-          {result.brandCategory ? <span className="sa-res-cat">{result.brandCategory}</span> : null}
-          <TierBadge tier={result.tier} />
+    <article className={`result-card ${TIER_CARD[result.tier] || "card-mut"}`}>
+      <header className="result-head">
+        <div className="result-id">
+          <h3>{result.brand}</h3>
+          {result.brandCategory && <span className="result-cat">{result.brandCategory}</span>}
         </div>
-        <button
-          type="button"
-          className={`sa-btn-ghost sa-btn-sm ${isCooperated ? "sa-btn-active" : ""}`}
-          onClick={() => onToggleCooperated(result.brand)}
-        >
-          <Icon name="bookmark" size={13} />
-          {isCooperated ? "已标记合作" : "标记已合作"}
-        </button>
-      </div>
+        <div className="result-actions">
+          <TierBadge tier={result.tier} />
+          <button
+            type="button"
+            className={`btn-ghost btn-xs${isCooperated ? " is-on" : ""}`}
+            onClick={() => onToggleCooperated(result.brand)}
+          >
+            {isCooperated ? "已标记合作" : "标记已合作"}
+          </button>
+        </div>
+      </header>
 
       <CriteriaRows result={result} />
 
       {result.reasons?.length > 0 && (
-        <ul className="sa-reasons">
+        <ul className="reasons">
           {result.reasons.map((reason, index) => (
             <li key={index}>{reason}</li>
           ))}
         </ul>
       )}
 
+      {result.evidenceIds?.length > 0 && (
+        <p className="cite-line">模型引用证据：{result.evidenceIds.map((id) => `#${id}`).join("、")}</p>
+      )}
+
       {result.evidence?.length > 0 && (
-        <div className="sa-evidence">
+        <ol className="evidence">
           {result.evidence.map((item, index) => (
-            <div className="sa-evidence-item" key={index}>
-              <Icon name="link" size={13} />
+            <li key={index}>
+              {item.idx && <span className="evidence-num">#{item.idx}</span>}
               <a href={safeHref(item.url)} target="_blank" rel="noreferrer">
                 {item.title}
               </a>
-              <span className="sa-evidence-meta">
+              <span className="evidence-meta">
                 {item.sourceName}
                 {item.publishedAt ? ` · ${item.publishedAt}` : " · 日期未知"}
               </span>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
 
       {result.outreach && (
-        <div className="sa-outreach">
+        <div className="outreach">
           {OUTREACH_ITEMS.filter(([key]) => result.outreach[key]).map(([key, label]) => (
-            <div className="sa-outreach-item" key={key}>
-              <div className="sa-outreach-top">
-                <span className="sa-outreach-label">{label}</span>
+            <div className="outreach-item" key={key}>
+              <div className="outreach-head">
+                <span>{label}</span>
                 <button
                   type="button"
-                  className="sa-btn-ghost sa-btn-sm"
+                  className="btn-ghost btn-xs"
                   onClick={() => onCopy(result.outreach[key], `${result.brand}:${key}`)}
                 >
-                  <Icon name={copiedKey === `${result.brand}:${key}` ? "check" : "copy"} size={13} />
                   {copiedKey === `${result.brand}:${key}` ? "已复制" : "复制"}
                 </button>
               </div>
-              <p className="sa-outreach-text">{result.outreach[key]}</p>
+              <p>{result.outreach[key]}</p>
             </div>
           ))}
         </div>
@@ -393,6 +481,7 @@ function ResultCard({ result, cooperated, onToggleCooperated, onCopy, copiedKey 
 
 export default function App() {
   const [profile, setProfile] = useState(loadProfile);
+  const [step, setStep] = useState(() => (loadProfile().name.trim() ? "find" : "profile"));
   const [cooperated, setCooperated] = useState(loadCooperated);
   const [needAccess, setNeedAccess] = useState(false);
   const [accessInput, setAccessInput] = useState("");
@@ -402,8 +491,10 @@ export default function App() {
   const [manualBrands, setManualBrands] = useState([]);
   const [assess, setAssess] = useState({ status: "idle" });
   const [copiedKey, setCopiedKey] = useState("");
+  const [verified, setVerified] = useState(false);
   const scanReq = useRef(null);
   const assessReq = useRef(null);
+  const pendingRetry = useRef(null);
 
   useEffect(() => {
     writeStorage(PROFILE_KEY, profile);
@@ -415,7 +506,8 @@ export default function App() {
 
   const items = scan.status === "done" ? scan.data.items || [] : [];
   const brandedItems = items.filter((item) => item.brand);
-  const unbrandedItems = items.filter((item) => !item.brand);
+  const unbrandedItems = items.filter((item) => !item.brand && item.reviewed);
+  const unreviewedItems = items.filter((item) => !item.brand && !item.reviewed);
   const selectedItems = useMemo(() => items.filter((item) => selected.has(item.id)), [items, selected]);
   const discoveredBrands = useMemo(() => {
     const seen = new Set();
@@ -461,6 +553,7 @@ export default function App() {
       if (error.code === "cancelled") {
         setScan(request.timedOut() ? { status: "error", error: ERROR_HINTS.timeout } : { status: "idle" });
       } else if (error.status === 401) {
+        pendingRetry.current = "scan";
         setNeedAccess(true);
         setScan({ status: "error", error: ERROR_HINTS.unauthorized });
       } else {
@@ -529,6 +622,7 @@ export default function App() {
   const runAssess = async () => {
     if (assess.status === "loading") return;
     if (!profile.name.trim()) {
+      setStep("profile");
       setAssess({ status: "error", error: "先填项目名，再评估。" });
       return;
     }
@@ -544,14 +638,32 @@ export default function App() {
 
     const request = createRequest();
     assessReq.current = request;
+    setVerified(false);
     setAssess({ status: "loading" });
     try {
       const data = await apiPost("/api/assess", { profile, candidates, cooperated }, request.signal);
-      setAssess({ status: "done", data, profileSnapshot: profile });
+      const scanSnapshot =
+        scan.status === "done"
+          ? {
+              generatedAt: scan.data.generatedAt,
+              sourceStatus: scan.data.sourceStatus,
+              degraded: scan.data.degraded,
+              itemCount: (scan.data.items || []).length,
+            }
+          : null;
+      setAssess({
+        status: "done",
+        data,
+        profileSnapshot: profile,
+        cooperatedSnapshot: cooperated,
+        scanSnapshot,
+      });
+      setStep("assess");
     } catch (error) {
       if (error.code === "cancelled") {
         setAssess(request.timedOut() ? { status: "error", error: ERROR_HINTS.timeout } : { status: "idle" });
       } else if (error.status === 401) {
+        pendingRetry.current = "assess";
         setNeedAccess(true);
         setAssess({ status: "error", error: ERROR_HINTS.unauthorized });
       } else {
@@ -590,19 +702,36 @@ export default function App() {
     }
   };
 
+  const results = useMemo(() => {
+    if (assess.status !== "done") return [];
+    return applyCooperatedResults(assess.data.results, cooperated);
+  }, [assess, cooperated]);
+
+  const staleCooperation =
+    assess.status === "done" &&
+    results.some(
+      (result) =>
+        result.tier === "排除" &&
+        result.criteria?.cooperation?.hit &&
+        !isCooperatedBrand(result.brand, cooperated)
+    );
+
+  const scanData = scan.status === "done" ? scan.data : null;
+
   const reportPayload = () => ({
     profile: assess.profileSnapshot || profile,
-    results: assess.data.results,
+    results,
     assessedAt: assess.data.assessedAt,
+    scan: assess.scanSnapshot || null,
   });
 
   const copyReportText = () => {
-    if (assess.status !== "done") return;
+    if (assess.status !== "done" || !verified) return;
     copyText(buildReportText(reportPayload()), "report-text");
   };
 
   const exportReportHtml = () => {
-    if (assess.status !== "done") return;
+    if (assess.status !== "done" || !verified) return;
     const html = buildReportHtml(reportPayload());
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -622,249 +751,255 @@ export default function App() {
     writeStorage(ACCESS_KEY, code);
     setAccessInput("");
     setNeedAccess(false);
+    const retry = pendingRetry.current;
+    pendingRetry.current = null;
+    if (retry === "scan") runScan();
+    else if (retry === "assess") runAssess();
   };
 
-  const results = assess.status === "done" ? assess.data.results : [];
-  const scanData = scan.status === "done" ? scan.data : null;
+  const steps = [
+    {
+      key: "profile",
+      label: "项目档案",
+      hint: profile.name.trim() || "先填项目名",
+    },
+    {
+      key: "find",
+      label: "找品牌",
+      hint:
+        scan.status === "loading"
+          ? "扫描中…"
+          : scanData
+          ? `已扫 ${scanData.items.length} 条 · 已选 ${candidateBrands.length} 个`
+          : "扫描或手动添加",
+    },
+    {
+      key: "assess",
+      label: "评估结果",
+      hint:
+        assess.status === "loading"
+          ? "评估中…"
+          : assess.status === "done"
+          ? `已评估 ${results.length} 个`
+          : "看档位与话术",
+    },
+  ];
 
   return (
-    <div className="sa-shell">
-      <style>{`
-        .sa-shell { min-height: 100vh; background: var(--color-background-secondary); color: var(--color-text-primary); }
-        .sa-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 22px; background: var(--color-background-primary); border-bottom: 1px solid var(--color-border-tertiary); }
-        .sa-brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650; }
-        .sa-brand img { width: 28px; height: 28px; }
-        .sa-header-sub { font-size: 12px; color: var(--color-text-secondary); }
-        .sa-main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 60px; }
-        .sa-grid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; }
-        .sa-card { background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 18px; margin-bottom: 16px; }
-        .sa-card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; margin-bottom: 4px; }
-        .sa-card-desc { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 14px; line-height: 1.5; }
-        .sa-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
-        .sa-field { display: flex; flex-direction: column; gap: 4px; }
-        .sa-field label { font-size: 12px; color: var(--color-text-secondary); }
-        .sa-field input, .sa-field textarea { width: 100%; border: 1px solid var(--color-border-secondary); border-radius: 10px; padding: 0.5rem 0.7rem; font: inherit; color: var(--color-text-primary); background: var(--color-background-primary); outline: none; }
-        .sa-field textarea { min-height: 66px; resize: vertical; }
-        .sa-field input:focus, .sa-field textarea:focus { border-color: var(--color-border-info); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16); }
-        .sa-field-span { grid-column: 1 / -1; }
-        .sa-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-        .sa-btn-secondary { background: var(--color-background-primary); color: var(--color-text-primary); border-color: var(--color-border-secondary); }
-        .sa-btn-secondary:hover:not(:disabled) { background: var(--color-background-secondary); }
-        .sa-btn-ghost { background: transparent; border-color: transparent; color: var(--color-text-secondary); }
-        .sa-btn-ghost:hover:not(:disabled) { background: var(--color-background-secondary); color: var(--color-text-primary); }
-        .sa-btn-sm { min-height: 28px; padding: 0 8px; font-size: 12px; border-radius: 8px; }
-        .sa-btn-active { color: var(--color-text-warning); background: var(--color-background-warning); }
-        .sa-error { color: var(--color-text-danger); font-size: 13px; margin: 10px 0 0; }
-        .sa-note { color: var(--color-text-secondary); font-size: 12px; }
-        .sa-banner { border: 1px solid var(--color-border-secondary); border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5; margin: 12px 0 0; }
-        .sa-banner-danger { background: var(--color-background-danger); border-color: var(--color-border-danger); color: var(--color-text-danger); }
-        .sa-banner-info { background: var(--color-background-info); border-color: var(--color-border-info); color: var(--color-text-info); }
-        .sa-source-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-        .sa-source-item { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; border: 1px solid var(--color-border-tertiary); border-radius: 999px; padding: 3px 9px; }
-        .sa-source-ok { color: var(--color-text-success); border-color: var(--color-border-success); background: var(--color-background-success); }
-        .sa-source-bad { color: var(--color-text-danger); border-color: var(--color-border-danger); background: var(--color-background-danger); }
-        .sa-item-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 340px; overflow: auto; border: 1px solid var(--color-border-tertiary); border-radius: 10px; }
-        .sa-unbranded { margin-top: 10px; font-size: 12px; color: var(--color-text-secondary); }
-        .sa-unbranded summary { cursor: pointer; }
-        .sa-unbranded .sa-item-list { max-height: 240px; }
-        .sa-item-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--color-border-tertiary); font-size: 13px; }
-        .sa-item-row:last-child { border-bottom: none; }
-        .sa-item-row input { min-height: 0; width: 15px; height: 15px; margin-top: 3px; }
-        .sa-item-main { flex: 1; min-width: 0; }
-        .sa-item-title { line-height: 1.45; }
-        .sa-item-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; font-size: 11px; color: var(--color-text-secondary); }
-        .sa-badge { background: var(--color-background-info); color: var(--color-text-info); border: 1px solid var(--color-border-info); border-radius: 6px; padding: 1px 6px; font-size: 11px; }
-        .sa-item-link { color: var(--color-text-info); text-decoration: none; }
-        .sa-item-link:hover { text-decoration: underline; }
-        .sa-manual { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-        .sa-manual input { flex: 1; min-width: 180px; min-height: 38px; }
-        .sa-manual button { min-height: 38px; }
-        .sa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-        .sa-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--color-background-secondary); border: 1px solid var(--color-border-tertiary); border-radius: 999px; padding: 2px 6px 2px 10px; font-size: 12px; }
-        .sa-chip button { min-height: 0; width: 18px; height: 18px; padding: 0; border: none; background: transparent; color: var(--color-text-secondary); }
-        .sa-chip button:hover { background: var(--color-border-tertiary); }
-        .sa-res-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-        .sa-res-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .sa-res-cat { font-size: 12px; color: var(--color-text-secondary); }
-        .sa-tier-badge { font-size: 12px; border: 1px solid; border-radius: 999px; padding: 2px 9px; }
-        .sa-rescard { border: 1px solid var(--color-border-tertiary); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: var(--color-background-primary); }
-        .sa-crit { display: grid; gap: 4px; margin: 6px 0 8px; font-size: 12px; }
-        .sa-crit-row { display: flex; gap: 8px; align-items: baseline; }
-        .sa-crit-label { width: 58px; color: var(--color-text-secondary); flex: none; }
-        .sa-crit-level { width: 28px; font-weight: 600; flex: none; }
-        .sa-crit-reason { color: var(--color-text-secondary); }
-        .sa-reasons { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; line-height: 1.55; }
-        .sa-evidence { display: grid; gap: 4px; margin: 6px 0; font-size: 12px; }
-        .sa-evidence-item { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
-        .sa-evidence-item a { color: var(--color-text-info); }
-        .sa-evidence-meta { color: var(--color-text-secondary); }
-        .sa-outreach { border-top: 1px dashed var(--color-border-tertiary); margin-top: 8px; padding-top: 8px; display: grid; gap: 8px; }
-        .sa-outreach-top { display: flex; justify-content: space-between; align-items: center; }
-        .sa-outreach-label { font-size: 12px; color: var(--color-text-secondary); }
-        .sa-outreach-text { margin: 2px 0 0; font-size: 13px; white-space: pre-wrap; line-height: 1.55; }
-        .sa-tier-head { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; font-size: 14px; font-weight: 650; }
-        .sa-tier-count { font-size: 12px; color: var(--color-text-secondary); font-weight: 400; }
-        .sa-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 0; border-bottom: 1px solid var(--color-border-tertiary); }
-        .sa-kv:last-child { border-bottom: none; }
-        .sa-kv span:first-child { color: var(--color-text-secondary); }
-        .sa-gate { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--color-background-warning); border: 1px solid var(--color-border-warning); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; }
-        .sa-gate input { flex: 1; min-width: 160px; min-height: 36px; }
-        .sa-gate button { min-height: 36px; }
-        .sa-empty { text-align: center; color: var(--color-text-secondary); font-size: 13px; padding: 24px 10px; }
-        @media (max-width: 880px) { .sa-grid { grid-template-columns: 1fr; } .sa-side { order: -1; } }
-        @media (max-width: 640px) { .sa-form-grid { grid-template-columns: 1fr; } }
-      `}</style>
-
-      <header className="sa-header">
-        <div className="sa-brand">
-          <img src="/logo.svg" alt="" />
-          赞助情报分析
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="wordmark">
+            <span className="wordmark-mark" aria-hidden="true">
+              S
+            </span>
+            <span>赞助线索</span>
+          </div>
+          <span className="topbar-note">给 IP 方的品牌接触名单</span>
         </div>
-        <div className="sa-header-sub">项目档案 · 品牌动作 · 带证据的接触名单</div>
       </header>
 
-      <main className="sa-main">
+      <main className="page">
         {needAccess && (
-          <div className="sa-gate">
+          <div className="notice notice-warn">
             <span>需要访问码</span>
             <input
               value={accessInput}
               onChange={(event) => setAccessInput(event.target.value)}
-              placeholder="输入访问码"
+              onKeyDown={(event) => {
+                if (event.key === "Enter") submitAccess();
+              }}
+              placeholder="输入访问码，确认后自动重试"
               type="password"
             />
-            <button type="button" onClick={submitAccess}>
+            <button type="button" className="btn-primary btn-sm" onClick={submitAccess}>
               确认
             </button>
           </div>
         )}
 
-        <div className="sa-grid">
-          <section>
-            <div className="sa-card">
-              <div className="sa-card-title">
-                <Icon name="clipboard-data" size={15} />
-                1 · 项目档案
-              </div>
-              <div className="sa-card-desc">
-                填一次，存在本机浏览器。评估时会拿这些信息对照品牌做判断；空字段会标「档案未填」。
-              </div>
-              <div className="sa-form-grid">
-                {PROFILE_FIELDS.map((field) => (
-                  <div
-                    className={`sa-field ${field.textarea ? "sa-field-span" : ""}`}
-                    key={field.key}
-                  >
-                    <label htmlFor={`pf-${field.key}`}>{field.label}</label>
-                    {field.textarea ? (
-                      <textarea
-                        id={`pf-${field.key}`}
-                        value={profile[field.key]}
-                        maxLength={field.maxLength}
-                        placeholder={field.placeholder}
-                        onChange={(event) => setField(field.key, event.target.value)}
-                      />
-                    ) : field.key === "exclusives" ? (
-                      <input
-                        id="pf-exclusives"
-                        value={profile.exclusives.join("，")}
-                        placeholder={field.placeholder}
-                        onChange={(event) => setExclusivesText(event.target.value)}
-                      />
-                    ) : (
-                      <input
-                        id={`pf-${field.key}`}
-                        value={profile[field.key]}
-                        maxLength={field.maxLength}
-                        placeholder={field.placeholder}
-                        onChange={(event) => setField(field.key, event.target.value)}
-                      />
-                    )}
-                  </div>
-                ))}
+        <StepRail steps={steps} current={step} onSelect={setStep} />
+
+        {step === "profile" && (
+          <section className="panel" aria-label="项目档案">
+            <div className="panel-head">
+              <h2>项目档案</h2>
+              <span className="panel-note">自动保存在本机浏览器</span>
+            </div>
+            <p className="panel-desc">
+              先写清项目是什么、给谁看、能提供什么权益。评估时会拿这些信息对照品牌做判断；空字段不会替你猜。
+            </p>
+            <div className="form-grid">
+              {PROFILE_BASIC_FIELDS.map((field) => (
+                <div className="field" key={field.key}>
+                  <label htmlFor={`pf-${field.key}`}>
+                    {field.label}
+                    {field.required ? "（必填）" : ""}
+                  </label>
+                  <input
+                    id={`pf-${field.key}`}
+                    value={profile[field.key]}
+                    maxLength={field.maxLength}
+                    placeholder={field.placeholder}
+                    onChange={(event) => setField(field.key, event.target.value)}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="form-grid form-grid-details">
+              {PROFILE_DETAIL_FIELDS.map((field) => (
+                <div className={`field${field.span ? " field-span" : ""}`} key={field.key}>
+                  <label htmlFor={`pf-${field.key}`}>{field.label}</label>
+                  <textarea
+                    id={`pf-${field.key}`}
+                    value={profile[field.key]}
+                    maxLength={field.maxLength}
+                    placeholder={field.placeholder}
+                    onChange={(event) => setField(field.key, event.target.value)}
+                  />
+                </div>
+              ))}
+              <div className="field field-span">
+                <label htmlFor="pf-exclusives">已签独家品类</label>
+                <input
+                  id="pf-exclusives"
+                  value={profile.exclusives.join("，")}
+                  placeholder="逗号分隔，例如：啤酒，饮料"
+                  onChange={(event) => setExclusivesText(event.target.value)}
+                />
               </div>
             </div>
+            <div className="panel-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setStep("find")}
+                disabled={!profile.name.trim()}
+              >
+                下一步：找品牌
+              </button>
+              {!profile.name.trim() && <span className="hint">先填项目名</span>}
+            </div>
+          </section>
+        )}
 
-            <div className="sa-card">
-              <div className="sa-card-title">
-                <Icon name="radar-2" size={15} />
-                2 · 找品牌
-              </div>
-              <div className="sa-card-desc">
-                扫描数英、广告门、SocialBeta、梅花网最近的品牌动作。走不通的来源会写明原因；抓不到证据的品牌不会被推荐。
-              </div>
-
-              <div className="sa-row">
-                <button type="button" onClick={runScan} disabled={scan.status === "loading"}>
-                  <Icon name="radar-2" size={14} />
-                  {scan.status === "loading" ? "扫描中…" : "扫描品牌动作"}
-                </button>
+        {step === "find" && (
+          <section className="panel" aria-label="找品牌">
+            <div className="panel-head">
+              <h2>找品牌</h2>
+              <div className="actions-right">
                 {scan.status === "loading" && (
-                  <button type="button" className="sa-btn-secondary" onClick={cancelScan}>
+                  <button type="button" className="btn-secondary btn-sm" onClick={cancelScan}>
                     取消
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={runScan}
+                  disabled={scan.status === "loading"}
+                >
+                  {scan.status === "loading" ? "扫描中…" : scanData ? "重新扫描" : "扫描品牌动作"}
+                </button>
               </div>
+            </div>
+            <p className="panel-desc">
+              扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，勾选想评估的品牌；扫不到也可以手动添加。
+            </p>
 
-              {scan.status === "error" && <p className="sa-error">{scan.error}</p>}
+            {scan.status === "error" && <p className="err">{scan.error}</p>}
 
-              {scanData && (
-                <>
-                  {scanData.degraded && (
-                    <div className="sa-banner sa-banner-danger">
-                      来源异常：四个来源都没有解析到条目。这不代表没有机会，请稍后重试或检查来源。
-                    </div>
-                  )}
+            {!scanData && scan.status === "idle" && (
+              <div className="empty">
+                <p>还没有扫描。</p>
+                <p className="empty-sub">点右上角「扫描品牌动作」，约半分钟返回最近的品牌动态。</p>
+              </div>
+            )}
 
-                  <div className="sa-source-list">
-                    {scanData.sourceStatus.map((source) => (
-                      <span
-                        className={`sa-source-item ${source.ok ? "sa-source-ok" : "sa-source-bad"}`}
-                        key={source.key}
-                        title={source.error || ""}
-                      >
-                        <Icon name={source.ok ? "check" : "alert-triangle"} size={12} />
-                        {source.name} · {source.ok ? `${source.itemCount} 条` : source.error || "不可用"}
-                      </span>
-                    ))}
+            {scan.status === "loading" && (
+              <div className="empty">
+                <p>正在抓取四个营销媒体并整理品牌…</p>
+              </div>
+            )}
+
+            {scanData && (
+              <>
+                {scanData.degraded && (
+                  <div className="notice notice-danger">
+                    来源异常：四个来源都没有解析到条目。这不代表没有机会，请稍后重试或检查来源。
                   </div>
+                )}
 
-                  {scanData.items.length > 0 && !["model", "partial"].includes(scanData.reviewSource) && (
-                    <div className="sa-banner sa-banner-info">
-                      品牌整理未完成（{scanData.reviewSource === "none" ? "未配置模型" : "模型不可用"}）。下面只能看原始标题，无法勾选评估。
-                    </div>
-                  )}
+                <div className="scan-summary">
+                  <span>
+                    共 {scanData.items.length} 条 · 识别品牌 {brandedItems.length} 条
+                  </span>
+                </div>
 
-                  {brandedItems.length > 0 && (
-                    <ul className="sa-item-list">
-                      {brandedItems.map((item) => (
-                        <ScanRow
-                          key={item.id}
-                          item={item}
-                          selectable
-                          selected={selected.has(item.id)}
-                          onToggle={toggleItem}
-                        />
+                <div className="source-list">
+                  {scanData.sourceStatus.map((source) => (
+                    <span
+                      className={`source-chip${source.ok ? "" : " source-chip-bad"}`}
+                      key={source.key}
+                      title={source.error || ""}
+                    >
+                      {source.name} · {source.ok ? `${source.itemCount} 条` : source.error || "不可用"}
+                    </span>
+                  ))}
+                </div>
+
+                {scanData.items.length > 0 && scanData.reviewSource === "partial" && (
+                  <div className="notice notice-info">
+                    品牌整理部分完成：部分批次模型不可用，对应标题未整理。
+                  </div>
+                )}
+
+                {scanData.items.length > 0 && !["model", "partial"].includes(scanData.reviewSource) && (
+                  <div className="notice notice-info">
+                    品牌整理未完成（{scanData.reviewSource === "none" ? "未配置模型" : "模型不可用"}）。下面只能看原始标题，无法勾选评估。
+                  </div>
+                )}
+
+                {brandedItems.length > 0 && (
+                  <ul className="scan-list">
+                    {brandedItems.map((item) => (
+                      <ScanRow
+                        key={item.id}
+                        item={item}
+                        selectable
+                        selected={selected.has(item.id)}
+                        onToggle={toggleItem}
+                      />
+                    ))}
+                  </ul>
+                )}
+
+                {unbrandedItems.length > 0 && (
+                  <details className="scan-more">
+                    <summary>其余 {unbrandedItems.length} 条未识别品牌（不可勾选）</summary>
+                    <ul className="scan-list">
+                      {unbrandedItems.map((item) => (
+                        <ScanRow key={item.id} item={item} selectable={false} />
                       ))}
                     </ul>
-                  )}
+                  </details>
+                )}
 
-                  {unbrandedItems.length > 0 && (
-                    <details className="sa-unbranded">
-                      <summary>
-                        其余 {unbrandedItems.length} 条未识别品牌（不可勾选）
-                      </summary>
-                      <ul className="sa-item-list">
-                        {unbrandedItems.map((item) => (
-                          <ScanRow key={item.id} item={item} selectable={false} />
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </>
-              )}
+                {unreviewedItems.length > 0 && (
+                  <details className="scan-more">
+                    <summary>另有 {unreviewedItems.length} 条未整理品牌（不可勾选）</summary>
+                    <ul className="scan-list">
+                      {unreviewedItems.map((item) => (
+                        <ScanRow key={item.id} item={item} selectable={false} />
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
+            )}
 
-              <div className="sa-manual">
+            <div className="manual">
+              <div className="manual-row">
                 <input
                   value={manualInput}
                   onChange={(event) => setManualInput(event.target.value)}
@@ -876,132 +1011,177 @@ export default function App() {
                     }
                   }}
                 />
-                <button type="button" className="sa-btn-secondary" onClick={addManual}>
-                  <Icon name="plus" size={14} />
+                <button type="button" className="btn-secondary" onClick={addManual}>
                   添加
                 </button>
               </div>
-
+              <p className="hint" style={{ margin: "8px 0 0" }}>
+                手动品牌按标题包含匹配扫描结果；找不到证据会标「证据不足」。
+              </p>
               {manualBrands.length > 0 && (
-                <div className="sa-chips">
+                <div className="chips">
                   {manualBrands.map((brand) => (
-                    <span className="sa-chip" key={brand}>
+                    <span className="chip" key={brand}>
                       {brand}
                       <button type="button" onClick={() => removeManual(brand)} aria-label={`移除 ${brand}`}>
-                        <Icon name="x" size={12} />
+                        ×
                       </button>
                     </span>
                   ))}
                 </div>
               )}
+            </div>
 
-              <div className="sa-row" style={{ marginTop: 14 }}>
-                <button type="button" onClick={runAssess} disabled={assess.status === "loading"}>
-                  <Icon name="list-check" size={14} />
-                  {assess.status === "loading" ? "评估中…" : `评估所选（${candidateBrands.length}）`}
-                </button>
+            <div className="panel-actions panel-actions-split">
+              <button type="button" className="btn-ghost" onClick={() => setStep("profile")}>
+                ← 项目档案
+              </button>
+              {assess.status === "error" && <span className="err">{assess.error}</span>}
+              <div className="actions-right">
                 {assess.status === "loading" && (
-                  <button type="button" className="sa-btn-secondary" onClick={cancelAssess}>
+                  <button type="button" className="btn-secondary" onClick={cancelAssess}>
                     取消
                   </button>
                 )}
-                {assess.status === "error" && <span className="sa-error">{assess.error}</span>}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={runAssess}
+                  disabled={assess.status === "loading"}
+                >
+                  {assess.status === "loading" ? "评估中…" : `评估所选（${candidateBrands.length}）`}
+                </button>
               </div>
-            </div>
-
-            <div className="sa-card">
-              <div className="sa-card-title">
-                <Icon name="antenna" size={15} />
-                3 · 结果
-              </div>
-              {assess.status !== "done" && (
-                <div className="sa-empty">
-                  {assess.status === "loading" ? "正在评估…" : "评估后会按 值得接触 / 观察 / 排除 / 证据不足 分组显示。"}
-                </div>
-              )}
-              {assess.status === "done" && results.length === 0 && <div className="sa-empty">没有结果。</div>}
-              {assess.status === "done" && results.length > 0 && (
-                <>
-                  {TIER_ORDER.map((tier) => {
-                    const group = results.filter((result) => result.tier === tier);
-                    if (!group.length) return null;
-                    return (
-                      <div key={tier}>
-                        <div className="sa-tier-head">
-                          {tier}
-                          <span className="sa-tier-count">{group.length} 个</span>
-                        </div>
-                        {group.map((result) => (
-                          <ResultCard
-                            key={result.brand}
-                            result={result}
-                            cooperated={cooperated}
-                            onToggleCooperated={toggleCooperated}
-                            onCopy={copyText}
-                            copiedKey={copiedKey}
-                          />
-                        ))}
-                      </div>
-                    );
-                  })}
-                  <div className="sa-row" style={{ marginTop: 14 }}>
-                    <button type="button" className="sa-btn-secondary" onClick={copyReportText}>
-                      <Icon name={copiedKey === "report-text" ? "check" : "copy"} size={14} />
-                      {copiedKey === "report-text" ? "已复制" : "复制文本"}
-                    </button>
-                    <button type="button" className="sa-btn-secondary" onClick={exportReportHtml}>
-                      <Icon name="download" size={14} />
-                      导出 HTML
-                    </button>
-                    <span className="sa-note">数据时点：{formatUtc8(assess.data.assessedAt)}</span>
-                  </div>
-                </>
-              )}
             </div>
           </section>
+        )}
 
-          <aside className="sa-side">
-            <div className="sa-card">
-              <div className="sa-card-title">
-                <Icon name="clipboard-data" size={14} />
-                当前摘要
-              </div>
-              <div className="sa-kv">
-                <span>项目</span>
-                <span>{profile.name || "未填"}</span>
-              </div>
-              <div className="sa-kv">
-                <span>候选品牌</span>
-                <span>{candidateBrands.length}</span>
-              </div>
-              <div className="sa-kv">
-                <span>评估</span>
-                <span>
-                  {assess.status === "done"
-                    ? formatUtc8(assess.data.assessedAt).replace(" (UTC+8)", "")
-                    : assess.status === "loading"
-                    ? "进行中…"
-                    : "未评估"}
-                </span>
-              </div>
-              <div className="sa-kv">
-                <span>已合作标记</span>
-                <span>{cooperated.length} 个</span>
-              </div>
+        {step === "assess" && (
+          <section className="panel" aria-label="评估结果">
+            <div className="panel-head">
+              <h2>评估结果</h2>
+              {assess.status === "done" && (
+                <span className="panel-note">数据时点：{formatUtc8(assess.data.assessedAt)}</span>
+              )}
             </div>
 
-            <div className="sa-card">
-              <div className="sa-card-title">
-                <Icon name="info-circle" size={14} />
-                口径
+            {assess.status === "idle" && (
+              <div className="empty">
+                <p>还没有评估结果。</p>
+                <button type="button" className="btn-primary" onClick={() => setStep("find")}>
+                  去挑选品牌
+                </button>
               </div>
-              <p className="sa-note" style={{ lineHeight: 1.6, margin: 0 }}>
-                事实只来自抓取到的标题、来源与日期。模型只做匹配判断和话术，不补充输入之外的事实。
-                抓不到证据的品牌标「证据不足」，不进推荐档。未获取 ≠ 不存在。
-              </p>
-            </div>
-          </aside>
-        </div>
+            )}
+
+            {assess.status === "loading" && (
+              <div className="empty">
+                <p>正在评估所选品牌…</p>
+                <button type="button" className="btn-secondary" onClick={cancelAssess}>
+                  取消
+                </button>
+              </div>
+            )}
+
+            {assess.status === "error" && (
+              <div className="empty">
+                <p className="err">{assess.error}</p>
+                <div className="actions-right">
+                  <button type="button" className="btn-primary" onClick={runAssess}>
+                    重新评估
+                  </button>
+                  <button type="button" className="btn-ghost" onClick={() => setStep("find")}>
+                    返回找品牌
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {assess.status === "done" && (
+              <>
+                <div className="tally">
+                  {TIER_ORDER.map((tier) => (
+                    <span className={`tally-item ${TIER_TONE[tier]}`} key={tier}>
+                      {tier} {results.filter((result) => result.tier === tier).length}
+                    </span>
+                  ))}
+                </div>
+
+                {staleCooperation && (
+                  <div className="notice notice-info">
+                    已取消部分品牌的「已合作」标记；这些品牌需重新评估后才会恢复原判断。
+                  </div>
+                )}
+
+                <div className="export-bar">
+                  <label className="verify">
+                    <input
+                      type="checkbox"
+                      checked={verified}
+                      onChange={(event) => setVerified(event.target.checked)}
+                    />
+                    我已点开关键证据核对
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={copyReportText}
+                    disabled={!verified}
+                  >
+                    {copiedKey === "report-text" ? "已复制" : "复制文本"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={exportReportHtml}
+                    disabled={!verified}
+                  >
+                    导出 HTML
+                  </button>
+                </div>
+
+                {results.length === 0 && (
+                  <div className="empty">
+                    <p>没有结果。</p>
+                  </div>
+                )}
+
+                {TIER_ORDER.map((tier) => {
+                  const group = results.filter((result) => result.tier === tier);
+                  if (!group.length) return null;
+                  return (
+                    <div className="tier-group" key={tier}>
+                      <div className="tier-head">
+                        <TierBadge tier={tier} />
+                        <span className="tier-count">{group.length} 个</span>
+                      </div>
+                      {group.map((result) => (
+                        <ResultCard
+                          key={result.brand}
+                          result={result}
+                          cooperated={cooperated}
+                          onToggleCooperated={toggleCooperated}
+                          onCopy={copyText}
+                          copiedKey={copiedKey}
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
+
+                <div className="panel-actions">
+                  <button type="button" className="btn-ghost" onClick={() => setStep("find")}>
+                    ← 返回调整选择
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        <footer className="page-foot">
+          事实只来自抓取到的标题、来源与日期；模型只做匹配判断和话术，不补充输入之外的事实。抓不到证据的品牌标「证据不足」。未获取 ≠ 不存在。
+        </footer>
       </main>
     </div>
   );

@@ -15,6 +15,7 @@ export default async function handler(req, res) {
   const discovery = await discoverBrandActions();
   let reviewSource = "none";
   let items = discovery.items;
+  const reviewedIds = new Set();
 
   if (items.length > 0 && process.env.BAILIAN_API_KEY) {
     const targets = items.slice(0, MAX_REVIEW_ITEMS);
@@ -41,18 +42,19 @@ export default async function handler(req, res) {
 
     let successes = 0;
     let timedOut = false;
-    for (const result of settled) {
+    settled.forEach((result, index) => {
       if (result.status !== "fulfilled") {
         if (result.reason instanceof ModelError && result.reason.code === "model_timeout") timedOut = true;
-        continue;
+        return;
       }
       try {
         items = normalizeBrandReview(extractJson(result.value), items);
+        for (const item of chunks[index]) reviewedIds.add(item.id);
         successes += 1;
       } catch {
         // skip malformed chunk output
       }
-    }
+    });
 
     reviewSource = successes === chunks.length ? "model" : successes > 0 ? "partial" : timedOut ? "timeout" : "error";
   }
@@ -62,6 +64,6 @@ export default async function handler(req, res) {
     sourceStatus: discovery.sourceStatus,
     degraded: discovery.degraded,
     reviewSource,
-    items,
+    items: items.map((item) => ({ ...item, reviewed: reviewedIds.has(item.id) })),
   });
 }

@@ -109,7 +109,7 @@ export function isCooperated(brand, cooperated) {
 
 function normalizeLevel(value) {
   const level = clip(value?.level, 4);
-  return LEVELS.includes(level) ? level : "中";
+  return LEVELS.includes(level) ? level : "未知";
 }
 
 function normalizeOutreach(value) {
@@ -124,9 +124,16 @@ function normalizeOutreach(value) {
 }
 
 export function assessPrompt({ profile, candidates }) {
+  const profileForPrompt = {};
+  for (const [key, value] of Object.entries(profile || {})) {
+    const empty = Array.isArray(value) ? value.length === 0 : !String(value ?? "").trim();
+    profileForPrompt[key] = empty ? "未填" : value;
+  }
+
   const payload = {
-    profile,
-    candidates: candidates.map((candidate) => ({
+    profile: profileForPrompt,
+    candidates: candidates.map((candidate, index) => ({
+      id: String(index + 1),
       brand: candidate.brand,
       evidence: candidate.evidence.map((item) => ({
         id: item.idx,
@@ -143,28 +150,36 @@ export function assessPrompt({ profile, candidates }) {
 硬性规则：
 1. 事实只能引用输入 evidence 的原文（标题、来源、日期）。禁止补充输入之外的融资、人事、销量、财报等任何事实。
 2. 每条理由必须能对应到 evidence 的 id（写进 evidenceIds）。
-3. 档位只能是：值得接触 / 观察 / 排除。
+3. 档位只能是：值得接触 / 观察 / 排除。只有近期且有明确适配理由时才给「值得接触」。
 4. 证据不足以判断时给「观察」，并在 reasons 里写清缺什么。
-5. 只输出 JSON，不要 markdown。
+5. profile 中标「未填」的字段视为未知，不得猜测，也不得当作已知条件。
+6. brandCategory 只写 2–6 字品类词（如 咖啡饮品、啤酒、美妆、汽车），不要写品牌名或宽泛词。
+7. results 必须为每个候选各返回一条，id 与输入候选的 id 一致。
+8. 只输出 JSON，不要 markdown。
 
 输出格式：
-{"results":[{"brand":"","tier":"值得接触|观察|排除","brandCategory":"品类","criteria":{"audience":{"level":"高|中|低","reason":""},"scenario":{"level":"高|中|低","reason":""},"timing":{"level":"近期|偏旧|未知","reason":""}},"reasons":["最多3条"],"evidenceIds":["1"],"outreach":{"wechat":"","emailSubject":"","emailBody":"","referral":""}}]}
+{"results":[{"id":"1","brand":"","tier":"值得接触|观察|排除","brandCategory":"品类","criteria":{"audience":{"level":"高|中|低","reason":""},"scenario":{"level":"高|中|低","reason":""},"timing":{"level":"近期|偏旧|未知","reason":""}},"reasons":["最多3条"],"evidenceIds":["1"],"outreach":{"wechat":"","emailSubject":"","emailBody":"","referral":""}}]}
 
 输入：
 ${JSON.stringify(payload, null, 1)}`;
 }
 
 export function normalizeAssessResults(value, { profile, candidates, cooperated = [], now = new Date() } = {}) {
+  const modelById = new Map();
   const modelByBrand = new Map();
   for (const item of Array.isArray(value?.results) ? value.results : []) {
+    const id = String(item?.id ?? "").trim();
+    if (id && !modelById.has(id)) modelById.set(id, item);
     const key = String(item?.brand || "").trim().toLowerCase();
-    if (key) modelByBrand.set(key, item);
+    if (key && !modelByBrand.has(key)) modelByBrand.set(key, item);
   }
 
+  let promptSeq = 0;
   const results = (candidates || []).map((candidate) => {
     const { brand, evidence } = candidate;
     const validEvidenceIds = new Set(evidence.map((item) => item.idx));
-    const echoedEvidence = evidence.map(({ title, url, sourceName, publishedAt }) => ({
+    const echoedEvidence = evidence.map(({ idx, title, url, sourceName, publishedAt }) => ({
+      idx,
       title,
       url,
       sourceName,
@@ -173,8 +188,8 @@ export function normalizeAssessResults(value, { profile, candidates, cooperated 
 
     const cooperationHit = isCooperated(brand, cooperated);
     const criteria = {
-      audience: { level: "中", reason: "" },
-      scenario: { level: "中", reason: "" },
+      audience: { level: "未知", reason: "" },
+      scenario: { level: "未知", reason: "" },
       timing: { level: timingLevel(evidence, now), reason: "" },
       exclusivity: { hit: false, reason: "" },
       cooperation: { hit: cooperationHit, reason: cooperationHit ? "已标记为已合作" : "" },
@@ -188,30 +203,36 @@ export function normalizeAssessResults(value, { profile, candidates, cooperated 
         criteria,
         reasons: ["未抓到该品牌的近期公开动作证据，不做匹配判断。"],
         evidence: echoedEvidence,
+        evidenceIds: [],
         outreach: null,
       };
     }
 
-    const model = modelByBrand.get(brand.trim().toLowerCase()) || {};
-    let tier = MODEL_TIERS.includes(model.tier) ? model.tier : "观察";
+    promptSeq += 1;
+    const model = modelById.get(String(promptSeq)) || modelByBrand.get(brand.trim().toLowerCase()) || null;
+    let tier = model && MODEL_TIERS.includes(model.tier) ? model.tier : "观察";
 
-    const brandCategory = clip(model.brandCategory, 40);
+    const brandCategory = clip(model?.brandCategory, 40);
     criteria.audience = {
-      level: normalizeLevel(model.criteria?.audience),
-      reason: clip(model.criteria?.audience?.reason, CAPS.reason),
+      level: normalizeLevel(model?.criteria?.audience),
+      reason: clip(model?.criteria?.audience?.reason, CAPS.reason),
     };
     criteria.scenario = {
-      level: normalizeLevel(model.criteria?.scenario),
-      reason: clip(model.criteria?.scenario?.reason, CAPS.reason),
+      level: normalizeLevel(model?.criteria?.scenario),
+      reason: clip(model?.criteria?.scenario?.reason, CAPS.reason),
     };
-    criteria.timing.reason = clip(model.criteria?.timing?.reason, CAPS.reason);
+    criteria.timing.reason = clip(model?.criteria?.timing?.reason, CAPS.reason);
 
-    const reasons = (Array.isArray(model.reasons) ? model.reasons : [])
+    const reasons = (Array.isArray(model?.reasons) ? model.reasons : [])
       .map((reason) => clip(reason, CAPS.reason))
       .filter(Boolean)
       .slice(0, CAPS.maxReasons);
 
-    const citedIds = (Array.isArray(model.evidenceIds) ? model.evidenceIds : [])
+    if (!model) {
+      reasons.push("模型未返回该品牌的判断，按观察处理。");
+    }
+
+    const citedIds = (Array.isArray(model?.evidenceIds) ? model.evidenceIds : [])
       .map((id) => String(id))
       .filter((id) => validEvidenceIds.has(id));
 
@@ -220,11 +241,23 @@ export function normalizeAssessResults(value, { profile, candidates, cooperated 
       reasons.push("判断未引用证据，已降级");
     }
 
-    const exclusiveHit = matchesExclusive(brandCategory, profile?.exclusives || []);
-    if (exclusiveHit) {
+    if (tier === "值得接触" && criteria.timing.level !== "近期") {
+      tier = "观察";
+      reasons.push(`证据时点非近期（${criteria.timing.level}），已降为观察`);
+    }
+
+    const exclusives = profile?.exclusives || [];
+    const exclusiveNotes = [];
+    const categoryHit = matchesExclusive(brandCategory, exclusives);
+    if (categoryHit) exclusiveNotes.push(`品类「${brandCategory}」命中排他「${categoryHit}」`);
+    const brandHit = matchesExclusive(brand, exclusives);
+    if (brandHit) exclusiveNotes.push(`品牌名命中排他「${brandHit}」`);
+    const titleHitWord = evidence.map((item) => matchesExclusive(item.title, exclusives)).find(Boolean);
+    if (titleHitWord) exclusiveNotes.push(`证据标题命中排他「${titleHitWord}」`);
+    if (exclusiveNotes.length > 0) {
       criteria.exclusivity = {
         hit: true,
-        reason: `品类「${brandCategory}」命中排他「${exclusiveHit}」`,
+        reason: clip(exclusiveNotes.join("；"), CAPS.reason),
       };
       tier = "排除";
     }
@@ -238,7 +271,8 @@ export function normalizeAssessResults(value, { profile, candidates, cooperated 
       criteria,
       reasons,
       evidence: echoedEvidence,
-      outreach: tier === "排除" ? null : normalizeOutreach(model.outreach),
+      evidenceIds: citedIds,
+      outreach: tier === "排除" ? null : normalizeOutreach(model?.outreach),
     };
   });
 

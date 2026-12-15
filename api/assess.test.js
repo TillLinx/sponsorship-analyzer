@@ -127,6 +127,8 @@ test("normalizeAssessResults keeps a valid 值得接触 result with all five cri
   assert.equal(result.criteria.cooperation.hit, false);
   assert.equal(result.evidence.length, 1);
   assert.equal(result.evidence[0].url, candidate.evidence[0].url);
+  assert.equal(result.evidence[0].idx, "1");
+  assert.deepEqual(result.evidenceIds, ["1"]);
   assert.equal(result.outreach.wechat, "你好");
 });
 
@@ -212,4 +214,134 @@ test("assessPrompt embeds profile, evidence ids and the no-fabrication rule", ()
   assert.match(prompt, /瑞幸新品广告出圈了/);
   assert.match(prompt, /禁止补充输入之外的/);
   assert.match(prompt, /"id":\s*"1"/);
+});
+
+test("assessPrompt marks empty profile fields as 未填", () => {
+  const emptyProfile = normalizeProfile({ name: "某音乐节" });
+  const prompt = assessPrompt({ profile: emptyProfile, candidates: [candidate] });
+  assert.match(prompt, /"type": "未填"/);
+  assert.match(prompt, /"exclusives": "未填"/);
+});
+
+test("normalizeAssessResults matches model output by candidate id even when brand differs", () => {
+  const value = { results: [{ ...modelValue.results[0], id: "1", brand: "瑞幸咖啡" }] };
+  const [result] = normalizeAssessResults(value, {
+    profile,
+    candidates: [candidate],
+    cooperated: [],
+    now: NOW,
+  });
+  assert.equal(result.brand, "瑞幸");
+  assert.equal(result.tier, "值得接触");
+});
+
+test("normalizeAssessResults aligns model ids with evidence-bearing candidates only", () => {
+  const candidates = [{ brand: "空品牌", evidence: [] }, candidate];
+  const value = { results: [{ ...modelValue.results[0], id: "1", brand: "完全不同的名字" }] };
+  const results = normalizeAssessResults(value, {
+    profile,
+    candidates,
+    cooperated: [],
+    now: NOW,
+  });
+  assert.equal(results.find((result) => result.brand === "空品牌").tier, "证据不足");
+  assert.equal(results.find((result) => result.brand === "瑞幸").tier, "值得接触");
+});
+
+test("normalizeAssessResults flags missing model judgment instead of defaulting to 中", () => {
+  const [result] = normalizeAssessResults({ results: [] }, {
+    profile,
+    candidates: [candidate],
+    cooperated: [],
+    now: NOW,
+  });
+  assert.equal(result.tier, "观察");
+  assert.equal(result.criteria.audience.level, "未知");
+  assert.equal(result.criteria.scenario.level, "未知");
+  assert.ok(result.reasons.some((reason) => reason.includes("模型未返回")));
+});
+
+test("normalizeAssessResults downgrades 值得接触 when newest evidence is not recent", () => {
+  const oldCandidate = {
+    ...candidate,
+    evidence: [{ ...candidate.evidence[0], publishedAt: "2026-12-01" }],
+  };
+  const [result] = normalizeAssessResults(modelValue, {
+    profile,
+    candidates: [oldCandidate],
+    cooperated: [],
+    now: NOW,
+  });
+  assert.equal(result.criteria.timing.level, "偏旧");
+  assert.equal(result.tier, "观察");
+  assert.ok(result.reasons.some((reason) => reason.includes("非近期")));
+});
+
+test("normalizeAssessResults downgrades 值得接触 when evidence has no date", () => {
+  const undated = {
+    ...candidate,
+    evidence: [{ ...candidate.evidence[0], publishedAt: null }],
+  };
+  const [result] = normalizeAssessResults(modelValue, {
+    profile,
+    candidates: [undated],
+    cooperated: [],
+    now: NOW,
+  });
+  assert.equal(result.criteria.timing.level, "未知");
+  assert.equal(result.tier, "观察");
+  assert.ok(result.reasons.some((reason) => reason.includes("非近期")));
+});
+
+test("normalizeAssessResults forces 排除 when brand name hits an exclusive", () => {
+  const beerBrand = {
+    brand: "青岛啤酒",
+    evidence: [
+      {
+        idx: "1",
+        title: "某夏日夜活动记录",
+        url: "https://a.example/beer",
+        sourceName: "测试源",
+        publishedAt: "2026-12-14",
+      },
+    ],
+  };
+  const value = {
+    results: [{ ...modelValue.results[0], id: "1", brand: "青岛啤酒", brandCategory: "酒类" }],
+  };
+  const [result] = normalizeAssessResults(value, {
+    profile,
+    candidates: [beerBrand],
+    cooperated: [],
+    now: NOW,
+  });
+  assert.equal(result.tier, "排除");
+  assert.match(result.criteria.exclusivity.reason, /品牌名/);
+  assert.equal(result.outreach, null);
+});
+
+test("normalizeAssessResults forces 排除 when an evidence title hits an exclusive", () => {
+  const brand = {
+    brand: "百威",
+    evidence: [
+      {
+        idx: "1",
+        title: "百威推出啤酒新品",
+        url: "https://a.example/bud",
+        sourceName: "测试源",
+        publishedAt: "2026-12-14",
+      },
+    ],
+  };
+  const value = {
+    results: [{ ...modelValue.results[0], id: "1", brand: "百威", brandCategory: "酒类" }],
+  };
+  const [result] = normalizeAssessResults(value, {
+    profile,
+    candidates: [brand],
+    cooperated: [],
+    now: NOW,
+  });
+  assert.equal(result.tier, "排除");
+  assert.match(result.criteria.exclusivity.reason, /证据标题/);
 });
