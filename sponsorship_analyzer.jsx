@@ -62,6 +62,17 @@ const PROFILE_DETAIL_FIELDS = [
   { key: "rights", label: "权益包", placeholder: "可给的露出位与形式：冠名、展位、联名…", maxLength: 300 },
 ];
 
+const SAMPLE_PROFILE = {
+  name: "2026 成都电子音乐节",
+  type: "音乐节",
+  city: "成都",
+  schedule: "2026-06",
+  audience: "18-30 岁城市青年，女性约 60%，一二线为主",
+  scale: "现场 2 万人，线上曝光 5000 万",
+  rights: "舞台冠名、现场展位、社媒联名、票务权益",
+  exclusives: ["啤酒", "饮料"],
+};
+
 function readStorage(key, fallback) {
   try {
     const raw = window.localStorage.getItem(key);
@@ -482,6 +493,13 @@ function ResultCard({ result, cooperated, onToggleCooperated, onCopy, copiedKey 
 export default function App() {
   const [profile, setProfile] = useState(loadProfile);
   const [step, setStep] = useState(() => (loadProfile().name.trim() ? "find" : "profile"));
+  const [detailsOpen, setDetailsOpen] = useState(() => {
+    const saved = loadProfile();
+    return (
+      ["type", "city", "schedule", "audience", "scale", "rights"].some((key) => saved[key].trim()) ||
+      saved.exclusives.length > 0
+    );
+  });
   const [cooperated, setCooperated] = useState(loadCooperated);
   const [needAccess, setNeedAccess] = useState(false);
   const [accessInput, setAccessInput] = useState("");
@@ -587,6 +605,20 @@ export default function App() {
 
   const toggleCooperated = (brand) =>
     setCooperated((list) => (list.includes(brand) ? list.filter((item) => item !== brand) : [...list, brand]));
+
+  const startFind = () => {
+    if (!profile.name.trim()) return;
+    setStep("find");
+    runScan();
+  };
+
+  const useSample = () => {
+    setProfile({ ...SAMPLE_PROFILE, exclusives: [...SAMPLE_PROFILE.exclusives] });
+    setManualBrands([]);
+    setAssess({ status: "idle" });
+    setStep("find");
+    runScan();
+  };
 
   const buildCandidates = () => {
     const byBrand = new Map();
@@ -760,8 +792,8 @@ export default function App() {
   const steps = [
     {
       key: "profile",
-      label: "项目档案",
-      hint: profile.name.trim() || "先填项目名",
+      label: "项目",
+      hint: profile.name.trim() || "填项目名",
     },
     {
       key: "find",
@@ -789,13 +821,13 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="wordmark">
-            <span className="wordmark-mark" aria-hidden="true">
-              S
+          <button type="button" className="wordmark" onClick={() => setStep("profile")}>
+            <img src="/logo.svg" alt="" />
+            <span className="wordmark-text">
+              <span className="wordmark-title">赞助情报分析</span>
+              <span className="wordmark-sub">输入项目名，找到能联系的品牌与开场话术</span>
             </span>
-            <span>赞助线索</span>
-          </div>
-          <span className="topbar-note">给 IP 方的品牌接触名单</span>
+          </button>
         </div>
       </header>
 
@@ -821,65 +853,83 @@ export default function App() {
         <StepRail steps={steps} current={step} onSelect={setStep} />
 
         {step === "profile" && (
-          <section className="panel" aria-label="项目档案">
-            <div className="panel-head">
-              <h2>项目档案</h2>
-              <span className="panel-note">自动保存在本机浏览器</span>
+          <section aria-label="项目">
+            <div className="hero">
+              <h1>输入你的项目，拿到能联系的品牌名单。</h1>
+              <p>扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，按判据分档，每条判断都附原文证据与开场话术。</p>
             </div>
-            <p className="panel-desc">
-              先写清项目是什么、给谁看、能提供什么权益。评估时会拿这些信息对照品牌做判断；空字段不会替你猜。
-            </p>
-            <div className="form-grid">
-              {PROFILE_BASIC_FIELDS.map((field) => (
-                <div className="field" key={field.key}>
-                  <label htmlFor={`pf-${field.key}`}>
-                    {field.label}
-                    {field.required ? "（必填）" : ""}
-                  </label>
-                  <input
-                    id={`pf-${field.key}`}
-                    value={profile[field.key]}
-                    maxLength={field.maxLength}
-                    placeholder={field.placeholder}
-                    onChange={(event) => setField(field.key, event.target.value)}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="form-grid form-grid-details">
-              {PROFILE_DETAIL_FIELDS.map((field) => (
-                <div className={`field${field.span ? " field-span" : ""}`} key={field.key}>
-                  <label htmlFor={`pf-${field.key}`}>{field.label}</label>
-                  <textarea
-                    id={`pf-${field.key}`}
-                    value={profile[field.key]}
-                    maxLength={field.maxLength}
-                    placeholder={field.placeholder}
-                    onChange={(event) => setField(field.key, event.target.value)}
-                  />
-                </div>
-              ))}
-              <div className="field field-span">
-                <label htmlFor="pf-exclusives">已签独家品类</label>
+            <form
+              className="command"
+              onSubmit={(event) => {
+                event.preventDefault();
+                startFind();
+              }}
+            >
+              <div className="command-row">
                 <input
-                  id="pf-exclusives"
-                  value={profile.exclusives.join("，")}
-                  placeholder="逗号分隔，例如：啤酒，饮料"
-                  onChange={(event) => setExclusivesText(event.target.value)}
+                  id="pf-name"
+                  value={profile.name}
+                  maxLength={60}
+                  placeholder="输入项目名，例如：2026 成都电子音乐节"
+                  aria-label="项目名"
+                  onChange={(event) => setField("name", event.target.value)}
                 />
+                <button type="submit" className="btn-primary" disabled={!profile.name.trim()}>
+                  开始找品牌
+                </button>
               </div>
-            </div>
-            <div className="panel-actions">
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => setStep("find")}
-                disabled={!profile.name.trim()}
+              <p className="command-hint">你会得到：品牌名单 · 档位判断 · 原文证据 · 开场话术 · 可转发报告</p>
+
+              <details
+                className="command-more"
+                open={detailsOpen}
+                onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
               >
-                下一步：找品牌
-              </button>
-              {!profile.name.trim() && <span className="hint">先填项目名</span>}
-            </div>
+                <summary>补充观众、权益、独家等信息（可选，让判断更准）</summary>
+                <div className="form-grid command-grid">
+                  {PROFILE_BASIC_FIELDS.filter((field) => field.key !== "name").map((field) => (
+                    <div className="field" key={field.key}>
+                      <label htmlFor={`pf-${field.key}`}>{field.label}</label>
+                      <input
+                        id={`pf-${field.key}`}
+                        value={profile[field.key]}
+                        maxLength={field.maxLength}
+                        placeholder={field.placeholder}
+                        onChange={(event) => setField(field.key, event.target.value)}
+                      />
+                    </div>
+                  ))}
+                  <div className="field">
+                    <label htmlFor="pf-exclusives">已签独家品类</label>
+                    <input
+                      id="pf-exclusives"
+                      value={profile.exclusives.join("，")}
+                      placeholder="逗号分隔，例如：啤酒，饮料"
+                      onChange={(event) => setExclusivesText(event.target.value)}
+                    />
+                  </div>
+                  {PROFILE_DETAIL_FIELDS.map((field) => (
+                    <div className={`field${field.span ? " field-span" : ""}`} key={field.key}>
+                      <label htmlFor={`pf-${field.key}`}>{field.label}</label>
+                      <textarea
+                        id={`pf-${field.key}`}
+                        value={profile[field.key]}
+                        maxLength={field.maxLength}
+                        placeholder={field.placeholder}
+                        onChange={(event) => setField(field.key, event.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </details>
+
+              <div className="command-foot">
+                <span className="hint">只填项目名也能开始；空字段不会被猜测。信息自动保存在本机浏览器。</span>
+                <button type="button" className="btn-ghost btn-xs" onClick={useSample}>
+                  用示例项目体验
+                </button>
+              </div>
+            </form>
           </section>
         )}
 
@@ -887,21 +937,16 @@ export default function App() {
           <section className="panel" aria-label="找品牌">
             <div className="panel-head">
               <h2>找品牌</h2>
-              <div className="actions-right">
-                {scan.status === "loading" && (
-                  <button type="button" className="btn-secondary btn-sm" onClick={cancelScan}>
-                    取消
-                  </button>
-                )}
+              {scanData && (
                 <button
                   type="button"
-                  className="btn-primary"
+                  className="btn-secondary btn-sm"
                   onClick={runScan}
                   disabled={scan.status === "loading"}
                 >
-                  {scan.status === "loading" ? "扫描中…" : scanData ? "重新扫描" : "扫描品牌动作"}
+                  重新扫描
                 </button>
-              </div>
+              )}
             </div>
             <p className="panel-desc">
               扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，勾选想评估的品牌；扫不到也可以手动添加。
@@ -912,13 +957,27 @@ export default function App() {
             {!scanData && scan.status === "idle" && (
               <div className="empty">
                 <p>还没有扫描。</p>
-                <p className="empty-sub">点右上角「扫描品牌动作」，约半分钟返回最近的品牌动态。</p>
+                <p className="empty-sub">从四个营销媒体抓取最近的品牌动作，并整理出品牌名和动作类型，约半分钟。</p>
+                <button type="button" className="btn-primary" onClick={runScan}>
+                  扫描品牌动作
+                </button>
+              </div>
+            )}
+
+            {!scanData && scan.status === "error" && (
+              <div className="empty">
+                <button type="button" className="btn-primary" onClick={runScan}>
+                  重新扫描
+                </button>
               </div>
             )}
 
             {scan.status === "loading" && (
               <div className="empty">
                 <p>正在抓取四个营销媒体并整理品牌…</p>
+                <button type="button" className="btn-secondary" onClick={cancelScan}>
+                  取消
+                </button>
               </div>
             )}
 
