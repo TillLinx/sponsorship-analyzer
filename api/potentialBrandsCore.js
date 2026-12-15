@@ -1,37 +1,113 @@
-const ACTION_PRIORITY = ["代言", "联名", "新品", "campaign", "出海", "门店", "其他"];
 const MAX_CANDIDATE_BRANDS = 10;
 const MAX_ITEMS_PER_BRAND = 4;
 const TIER_ORDER = { 优先联系: 0, 观察: 1, 暂缓: 2 };
+const DAY_MS = 86400000;
+const ACTION_WEIGHTS = { 代言: 7, 联名: 6, 新品: 5, campaign: 4, 出海: 3, 门店: 2, 其他: 1 };
+const NON_BRAND_NAMES = ["数英", "广告门", "socialbeta", "梅花网"];
+const NON_BRAND_SUFFIX = /(广告公司|广告代理|代理商|公关公司|营销机构|传媒|媒体|周刊|日报|时报|新闻网|研究院|研究所|协会|榜单|机构)$/;
 
-export function pickCandidateBrands(items = [], { maxBrands = MAX_CANDIDATE_BRANDS } = {}) {
-  const byBrand = new Map();
+export function brandKey(value) {
+  return String(value || "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+}
+
+export function looksLikeNonBrand(value) {
+  const key = brandKey(value);
+  if (!key) return false;
+  if (NON_BRAND_NAMES.some((name) => key.includes(name))) return true;
+  return NON_BRAND_SUFFIX.test(key);
+}
+
+function recencyWeight(publishedAt, now) {
+  if (!publishedAt) return 0.5;
+  const time = Date.parse(publishedAt);
+  if (!Number.isFinite(time)) return 0.5;
+  const days = (now.getTime() - time) / DAY_MS;
+  if (days <= 7) return 1;
+  if (days <= 14) return 0.7;
+  if (days <= 30) return 0.4;
+  return 0.2;
+}
+
+function sortByDateDesc(items) {
+  return [...items].sort((a, b) => {
+    if (a.publishedAt && b.publishedAt) {
+      if (a.publishedAt === b.publishedAt) return 0;
+      return a.publishedAt < b.publishedAt ? 1 : -1;
+    }
+    if (a.publishedAt) return -1;
+    if (b.publishedAt) return 1;
+    return 0;
+  });
+}
+
+function groupBrandItems(items) {
+  const rawGroups = new Map();
   for (const item of items || []) {
-    const brand = String(item.brand || "").trim();
-    if (!brand) continue;
-    if (!byBrand.has(brand)) byBrand.set(brand, []);
-    byBrand.get(brand).push(item);
+    const display = String(item.brand || "").trim();
+    const key = brandKey(display);
+    if (!key) continue;
+    if (!rawGroups.has(key)) rawGroups.set(key, { variants: new Map(), items: [] });
+    const group = rawGroups.get(key);
+    group.variants.set(display, (group.variants.get(display) || 0) + 1);
+    group.items.push(item);
   }
 
-  const ranked = [...byBrand.entries()].map(([brand, brandItems]) => {
-    const sorted = [...brandItems].sort((a, b) => {
-      if (a.publishedAt && b.publishedAt) return a.publishedAt < b.publishedAt ? 1 : -1;
-      if (a.publishedAt) return -1;
-      if (b.publishedAt) return 1;
-      return 0;
-    });
-    const ranks = sorted.map((item) => {
-      const index = ACTION_PRIORITY.indexOf(item.actionType);
-      return index === -1 ? ACTION_PRIORITY.length : index;
-    });
+  const groups = new Map();
+  const sortedKeys = [...rawGroups.keys()].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  for (const key of sortedKeys) {
+    const group = rawGroups.get(key);
+    let targetKey = null;
+    for (const existingKey of groups.keys()) {
+      if (existingKey.length >= 2 && key.length - existingKey.length <= 4 && key.startsWith(existingKey)) {
+        if (!targetKey || existingKey.length > targetKey.length) targetKey = existingKey;
+      }
+    }
+    const target = targetKey ? groups.get(targetKey) : null;
+    if (target) {
+      for (const [name, count] of group.variants) {
+        target.variants.set(name, (target.variants.get(name) || 0) + count);
+      }
+      target.items.push(...group.items);
+    } else {
+      groups.set(key, { variants: new Map(group.variants), items: [...group.items] });
+    }
+  }
+
+  return [...groups.values()].map((group) => {
+    const brand = [...group.variants.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0];
+    const sorted = sortByDateDesc(group.items);
     return {
       brand,
-      items: sorted,
-      rank: Math.min(...ranks),
-      dated: sorted.some((item) => item.publishedAt) ? 0 : 1,
+      items: sorted.map((item) => ({ ...item, brand })),
     };
   });
+}
 
-  ranked.sort((a, b) => a.rank - b.rank || a.dated - b.dated);
+function scoreItems(items, now) {
+  return items.slice(0, MAX_ITEMS_PER_BRAND).reduce((sum, item) => {
+    const weight = ACTION_WEIGHTS[item.actionType] ?? ACTION_WEIGHTS.其他;
+    return sum + weight * recencyWeight(item.publishedAt, now);
+  }, 0);
+}
+
+export function pickCandidateBrands(items = [], { maxBrands = MAX_CANDIDATE_BRANDS, now = new Date() } = {}) {
+  const reference = now instanceof Date ? now : new Date();
+  const ranked = groupBrandItems(items).map((group) => ({
+    brand: group.brand,
+    items: group.items,
+    score: scoreItems(group.items, reference),
+    dated: group.items.some((item) => item.publishedAt) ? 0 : 1,
+    latest: group.items.find((item) => item.publishedAt)?.publishedAt || "",
+  }));
+
+  ranked.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.dated !== b.dated) return a.dated - b.dated;
+    if (a.latest !== b.latest) return a.latest < b.latest ? 1 : -1;
+    return 0;
+  });
+
   return ranked.slice(0, maxBrands).map((entry, index) => ({
     id: `c${index + 1}`,
     brand: entry.brand,
@@ -87,8 +163,10 @@ export function normalizePotentialBrands(value, candidates = []) {
     const citedIds = (Array.isArray(model?.evidenceIds) ? model.evidenceIds : [])
       .map((id) => String(id))
       .filter((id) => itemIds.has(id));
+    const nonBrand = looksLikeNonBrand(candidate.brand);
     let tier = model && Object.hasOwn(TIER_ORDER, model.tier) ? model.tier : "观察";
-    if (tier === "优先联系" && citedIds.length === 0) tier = "观察";
+    if (nonBrand) tier = "暂缓";
+    else if (tier === "优先联系" && citedIds.length === 0) tier = "观察";
 
     const citedItems = candidate.items.filter((item) => citedIds.includes(String(item.id)));
     const evidenceSource = citedItems.length > 0 ? citedItems : candidate.items.slice(0, 2);
@@ -105,7 +183,7 @@ export function normalizePotentialBrands(value, candidates = []) {
       brand: candidate.brand,
       tier,
       category: clip(model?.category, 20),
-      whyNow: clip(model?.whyNow, 160) || (model ? "" : "模型未返回该品牌的判断。"),
+      whyNow: nonBrand ? "非品牌方" : clip(model?.whyNow, 160) || (model ? "" : "模型未返回该品牌的判断。"),
       angle: clip(model?.angle, 160),
       evidence,
       evidenceIds: evidence.map((item) => item.idx),

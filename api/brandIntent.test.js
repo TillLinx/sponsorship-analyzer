@@ -79,11 +79,14 @@ test("brandIntentPrompt embeds brand, evidence and no-fabrication rules", () => 
   const prompt = brandIntentPrompt({
     brand: "瑞幸",
     evidence: [{ title: "瑞幸联名杯", sourceName: "SocialBeta", publishedAt: "2026-12-14", url: "https://socialbeta.com/campaign/1" }],
+    now: NOW,
   });
   assert.match(prompt, /瑞幸/);
   assert.match(prompt, /瑞幸联名杯/);
   assert.match(prompt, /不得编造/);
   assert.match(prompt, /desireScore/);
+  assert.match(prompt, /2026-09-16/);
+  assert.match(prompt, /代理判断/);
 });
 
 test("normalizeBrandIntent clamps score, derives level and sanitizes fields", () => {
@@ -104,16 +107,53 @@ test("normalizeBrandIntent clamps score, derives level and sanitizes fields", ()
   assert.equal(result.brand, "瑞幸");
   assert.equal(result.desireScore, 10);
   assert.equal(result.desireLevel, "高");
+  assert.equal(result.evidenceLevel, "有限");
   assert.equal(result.signals.length, 2);
+  assert.equal(result.signals[0].verified, false);
   assert.equal(result.signals[1].type, "其他");
   assert.equal(result.signals[1].url, "");
   assert.equal(result.targetAudience, "未查到");
   assert.equal(result.outreach.wechat, "你好");
 });
 
+test("normalizeBrandIntent verifies signal URLs against evidence and backfills metadata", () => {
+  const evidence = [
+    { title: "瑞幸联名杯", url: "https://socialbeta.com/campaign/29227", sourceName: "SocialBeta", publishedAt: "2026-12-14" },
+  ];
+  const result = normalizeBrandIntent(
+    {
+      desireScore: 8,
+      signals: [
+        { type: "联名", content: "瑞幸 × KPL 联名杯", url: "https://socialbeta.com/campaign/29227/" },
+        { type: "联名", content: "某未核验动作", url: "https://example.com/news/1", source: "某媒体" },
+      ],
+    },
+    { brand: "瑞幸", evidence }
+  );
+  assert.equal(result.evidenceLevel, "充足");
+  assert.equal(result.desireScore, 8);
+  assert.equal(result.desireLevel, "高");
+  assert.equal(result.signals[0].verified, true);
+  assert.equal(result.signals[0].source, "SocialBeta");
+  assert.equal(result.signals[0].date, "2026-12-14");
+  assert.equal(result.signals[1].verified, false);
+  assert.equal(result.signals[1].source, "某媒体");
+});
+
+test("normalizeBrandIntent suppresses score when there is no evidence at all", () => {
+  const result = normalizeBrandIntent(
+    { desireScore: 9, scoreLabel: "近期动作频繁", signals: [] },
+    { brand: "冷门品牌", evidence: [] }
+  );
+  assert.equal(result.evidenceLevel, "不足");
+  assert.equal(result.desireScore, null);
+  assert.equal(result.desireLevel, "不足");
+  assert.equal(result.scoreLabel, "未查到可核实的近期动作");
+});
+
 test("normalizeBrandIntent maps mid and low scores", () => {
-  const mid = normalizeBrandIntent({ desireScore: 5 }, { brand: "A" });
-  const low = normalizeBrandIntent({ desireScore: 2, outreach: null }, { brand: "B" });
+  const mid = normalizeBrandIntent({ desireScore: 5, signals: [{ content: "零散动作" }] }, { brand: "A" });
+  const low = normalizeBrandIntent({ desireScore: 2, outreach: null, signals: [{ content: "少量动作" }] }, { brand: "B" });
   assert.equal(mid.desireLevel, "中");
   assert.equal(low.desireLevel, "低");
   assert.equal(low.outreach, null);

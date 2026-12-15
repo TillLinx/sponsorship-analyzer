@@ -4,7 +4,7 @@ import { brandReviewPrompt, discoverBrandActions, normalizeBrandReview } from ".
 import { normalizePotentialBrands, pickCandidateBrands, potentialBrandsPrompt } from "./potentialBrandsCore.js";
 
 const REVIEW_CHUNK_SIZE = 30;
-const MAX_REVIEW_ITEMS = 60;
+const MAX_REVIEW_ITEMS = 90;
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {

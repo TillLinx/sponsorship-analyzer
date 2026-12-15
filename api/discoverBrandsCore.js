@@ -68,35 +68,58 @@ function pad2(value) {
   return String(value).padStart(2, "0");
 }
 
-function matchDate(text, now) {
-  const full = text.match(/(20\d{2})[-/.年]\s*(\d{1,2})[-/.月]\s*(\d{1,2})/);
-  if (full) {
-    const month = Number(full[2]);
-    const day = Number(full[3]);
+function collectDateMatches(text, now) {
+  const matches = [];
+  let match;
+
+  const fullPattern = /(20\d{2})[-/.年]\s*(\d{1,2})[-/.月]\s*(\d{1,2})/g;
+  while ((match = fullPattern.exec(text)) !== null) {
+    const month = Number(match[2]);
+    const day = Number(match[3]);
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${full[1]}-${pad2(month)}-${pad2(day)}`;
+      matches.push({
+        date: `${match[1]}-${pad2(month)}-${pad2(day)}`,
+        start: match.index,
+        end: match.index + match[0].length,
+      });
     }
   }
 
-  const monthDay = text.match(/(\d{1,2})月(\d{1,2})日/);
-  if (monthDay) {
-    const month = Number(monthDay[1]);
-    const day = Number(monthDay[2]);
+  const monthDayPattern = /(\d{1,2})月(\d{1,2})日/g;
+  while ((match = monthDayPattern.exec(text)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (matches.some((item) => start < item.end && end > item.start)) continue;
+    const month = Number(match[1]);
+    const day = Number(match[2]);
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${now.getFullYear()}-${pad2(month)}-${pad2(day)}`;
+      matches.push({
+        date: `${now.getFullYear()}-${pad2(month)}-${pad2(day)}`,
+        start,
+        end,
+      });
     }
   }
 
-  return null;
+  return matches.sort((a, b) => a.start - b.start);
 }
 
 function extractDateNear(html, start, end, now) {
-  const forward = html.slice(end, end + DATE_WINDOW_CHARS);
-  const after = matchDate(forward, now);
-  if (after) return after;
+  const forwardStart = end;
+  const forwardMatches = collectDateMatches(html.slice(forwardStart, forwardStart + DATE_WINDOW_CHARS), now);
+  const backwardStart = Math.max(0, start - DATE_WINDOW_CHARS);
+  const backwardMatches = collectDateMatches(html.slice(backwardStart, start), now);
 
-  const backward = html.slice(Math.max(0, start - DATE_WINDOW_CHARS), start);
-  return matchDate(backward, now);
+  let best = null;
+  if (forwardMatches.length > 0) {
+    best = { date: forwardMatches[0].date, distance: forwardMatches[0].start };
+  }
+  if (backwardMatches.length > 0) {
+    const last = backwardMatches[backwardMatches.length - 1];
+    const distance = start - (backwardStart + last.end);
+    if (!best || distance < best.distance) best = { date: last.date, distance };
+  }
+  return best ? best.date : null;
 }
 
 export function parseListPage(html, source, { now = new Date() } = {}) {

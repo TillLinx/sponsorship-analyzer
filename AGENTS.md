@@ -12,15 +12,16 @@ UI design contract: `docs/DESIGN.md`. Before any frontend change, read it togeth
 
 ## Hard Invariants
 
-- **Facts come only from crawl or web search.** Never invent funding, headcount, sales, URLs or sources. Fields with no evidence are written `未查到`. Signals without a confirmed URL leave `url` empty.
+- **Facts come only from crawl or web search.** Never invent funding, headcount, sales, URLs or sources. Fields with no evidence are written `未查到`. Signals without a confirmed URL leave `url` empty. Each signal is marked `verified: true` only when its URL matches a crawled site-evidence item; unmatched signals are shown as `未核验`. Bailian compatible-mode returns no citation metadata, so web-search results cannot be server-verified.
 - **Source health = HTTP 200 AND parsed items > 0.** A source that returns 0 items is `ok: false` with a reason, never "no opportunities". All sources failing → `degraded: true`.
-- **Line 1 web search is grounded**: Bailian chat completions with `enable_search: true`, `search_options.forced_search: true`, `freshness: 180`, `enable_thinking: false`.
-- **Line 2 citation rule**: `优先联系` must cite at least one valid evidence id of that brand; otherwise downgraded to `观察`. Non-brand entities (agencies, media, industry bodies) → `暂缓`.
-- **Tiers**: potential brands `优先联系 / 观察 / 暂缓`; brand desire levels `高 / 中 / 低` derived server-side from `desireScore` (7–10 / 4–6 / 1–3).
+- **Line 1 web search is grounded**: Bailian chat completions with `enable_search: true`, `search_options.forced_search: true`, `freshness: 180`, `enable_thinking: false`. Bailian only accepts freshness 7/30/180/365; the prompt enforces the 90-day cutoff explicitly. The UI shows search as "已请求" (neutral dot), not as a verified green source.
+- **Evidence level governs scoring**: `evidenceLevel` = `充足` (≥3 signals + site items), `有限` (1–2), `不足` (0). When `不足`, `desireScore` is `null` and `desireLevel` is `不足` — no 1–10 score is issued. The score is a proxy inferred from public marketing activity, never a confirmed sponsorship budget.
+- **Line 2 citation rule**: `优先联系` must cite at least one valid evidence id of that brand; otherwise downgraded to `观察`. Non-brand entities (agencies, media, industry bodies) → `暂缓`, enforced both by prompt and a server-side name/suffix check (`looksLikeNonBrand`). Brand-name variants are merged (width/case/whitespace, prefix variants); candidate ranking uses action weight × recency decay.
+- **Tiers**: potential brands `优先联系 / 观察 / 暂缓`; brand desire levels `高 / 中 / 低` derived server-side from `desireScore` (7–10 / 4–6 / 1–3), plus `不足` when evidence is insufficient.
 - **Access gate**: `ACCESS_CODE` env → header `x-access-code`. Rate limit 20/min/IP. Input caps live in `api/brandIntentCore.js` and `api/potentialBrandsCore.js`.
 - **Errors are classified**: `invalid_input` 400, `unauthorized` 401, `rate_limited` 429, `model_timeout` 504, `model_failed` 502, `missing_key` 500.
 - **Timeouts**: crawl 8–9s/source, brand-intent model 42s (web search), potential-brands review/analysis 25s, frontend fetch 58s + cancel.
-- **No server-side user data.** Access code and recent brand searches live in browser localStorage. No accounts, no CRM, no auto outreach.
+- **No server-side user data.** Access code, recent brand searches and follow-up outcome markers (`sponsorship-analyzer:outcomes`) live in browser localStorage. No accounts, no CRM, no auto outreach.
 
 ## Scope Notes
 

@@ -37,6 +37,7 @@ export default async function handler(req, res) {
       temperature: 0.2,
       timeoutMs: 42000,
       webSearch: true,
+      // Bailian freshness accepts only 7/30/180/365; the prompt enforces the 90-day cutoff.
       searchOptions: { forced_search: true, freshness: 180 },
     });
   } catch (error) {
@@ -55,7 +56,7 @@ export default async function handler(req, res) {
     return res.status(502).json(errorBody("model_failed", "模型返回格式无法解析"));
   }
 
-  const result = normalizeBrandIntent(value, { brand });
+  const result = normalizeBrandIntent(value, { brand, evidence: evidence.items });
   return res.status(200).json({
     checkedAt: new Date().toISOString(),
     brand,
@@ -63,6 +64,6 @@ export default async function handler(req, res) {
     evidence: evidence.items,
     sourceStatus: evidence.sourceStatus,
     degraded: evidence.degraded,
-    webSearch: true,
+    webSearch: { requested: true, evaluateDays: 90, freshnessDays: 180 },
   });
 }

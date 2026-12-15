@@ -50,6 +50,13 @@ test("parseListPage leaves publishedAt null when no date near", () => {
   assert.equal(items[0].publishedAt, null);
 });
 
+test("parseListPage picks the nearest date when both sides of the link carry dates", () => {
+  const html = `<span>2026-12-14</span><a href="https://www.digitaling.com/articles/333.html">某品牌新品活动标题</a><div>${"x".repeat(100)}</div><span>2026-11-01</span>`;
+  const items = parseListPage(html, digitaling, { now: NOW });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].publishedAt, "2026-12-14");
+});
+
 function fakeFetch(html, status = 200) {
   return async () => ({ ok: status >= 200 && status < 300, status, text: async () => html });
 }

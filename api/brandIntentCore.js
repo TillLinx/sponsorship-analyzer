@@ -190,7 +190,7 @@ export async function searchBrandEvidence(brand, options = {}) {
   };
 }
 
-export function brandIntentPrompt({ brand, evidence = [] }) {
+export function brandIntentPrompt({ brand, evidence = [], now = new Date() }) {
   const evidenceLines = evidence.slice(0, MAX_EVIDENCE_ITEMS).map((item, index) => ({
     id: String(index + 1),
     title: item.title,
@@ -198,18 +198,19 @@ export function brandIntentPrompt({ brand, evidence = [] }) {
     date: item.publishedAt || "",
     url: item.url,
   }));
+  const cutoff = formatDate(new Date(now.getTime() - 90 * 86400000));
 
   return `你是娱乐/内容项目的招商顾问。请评估品牌「${brand}」当前的赞助意愿：它近期是否有主动做营销、赞助、联名、代言或新品推广的预算和动作，以及现在适不适合联系它谈合作。
 
 信息依据：
-1. 你可以联网搜索该品牌最近 90 天的公开营销动作。
+1. 你可以联网搜索该品牌的公开营销动作。只采信 ${cutoff} 之后（近 90 天）的动作，更早的不算近期信号。
 2. 下面是媒体站内检索到的近期条目（可能有缺漏）：
 ${JSON.stringify(evidenceLines, null, 1)}
 
 硬性规则：
 - 事实只能来自联网搜索结果或上面的条目；查不到就写「未查到」，不得编造融资、人事、销量等数据。
-- 给不出确切来源 URL 的信号，url 留空，不要编 URL；source 写你能确认的来源名。
-- 评分是「赞助意愿」：近期有活跃投放/联名/代言/新品推广 → 高（7-10）；只有零散动作 → 中（4-6）；查不到近期动作 → 低（1-3）。
+- 给不出确切来源 URL 的信号，url 留空，不要编 URL；source 写你能确认的来源名。引用上面条目时使用原条目的 URL；引用联网搜索结果时使用你实际检索到的文章 URL。
+- 评分是「赞助意愿」的代理判断，只依据公开可见的营销活跃度推断，不代表品牌已确认有赞助预算：近期有活跃投放/联名/代言/新品推广 → 高（7-10）；只有零散动作 → 中（4-6）；查不到近期动作 → 低（1-3）。
 - 每条 signals 必须贴近赞助/营销预算判断，最多 4 条；优先引用上面带 URL 的条目。
 
 严格只输出 JSON，不要 markdown：
@@ -225,6 +226,27 @@ function safeUrl(value) {
   return /^https?:\/\//i.test(text) ? text.slice(0, 500) : "";
 }
 
+function normalizeUrlKey(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  try {
+    const url = new URL(text);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.replace(/\/+$/, "");
+    return `${host}${path}`;
+  } catch {
+    return "";
+  }
+}
+
+export function evidenceLevelFor({ signalCount = 0, evidenceCount = 0 } = {}) {
+  const total = signalCount + evidenceCount;
+  if (total === 0) return "不足";
+  if (total <= 2) return "有限";
+  return "充足";
+}
+
 function normalizeOutreach(value) {
   if (!value || typeof value !== "object") return null;
   const outreach = {
@@ -236,26 +258,45 @@ function normalizeOutreach(value) {
   return Object.values(outreach).some(Boolean) ? outreach : null;
 }
 
-export function normalizeBrandIntent(value, { brand } = {}) {
-  const rawScore = Number(value?.desireScore);
-  const desireScore = Number.isFinite(rawScore) ? Math.max(1, Math.min(10, Math.round(rawScore))) : 1;
-  const desireLevel = desireScore >= 7 ? "高" : desireScore >= 4 ? "中" : "低";
+export function normalizeBrandIntent(value, { brand, evidence = [] } = {}) {
+  const evidenceItems = Array.isArray(evidence) ? evidence : [];
+  const evidenceByUrl = new Map();
+  for (const item of evidenceItems) {
+    const key = normalizeUrlKey(item?.url);
+    if (key && !evidenceByUrl.has(key)) evidenceByUrl.set(key, item);
+  }
+
+  const rawScore = value?.desireScore;
+  const numericScore = rawScore === null || rawScore === undefined || rawScore === "" ? NaN : Number(rawScore);
+  const parsedScore = Number.isFinite(numericScore) ? Math.max(1, Math.min(10, Math.round(numericScore))) : null;
+
   const signals = (Array.isArray(value?.signals) ? value.signals : [])
-    .map((signal) => ({
-      type: SIGNAL_TYPES.includes(signal?.type) ? signal.type : "其他",
-      content: clip(signal?.content, 80),
-      date: clip(signal?.date, 20),
-      source: clip(signal?.source, 30),
-      url: safeUrl(signal?.url),
-    }))
+    .map((signal) => {
+      const url = safeUrl(signal?.url);
+      const matched = url ? evidenceByUrl.get(normalizeUrlKey(url)) : null;
+      return {
+        type: SIGNAL_TYPES.includes(signal?.type) ? signal.type : "其他",
+        content: clip(signal?.content, 80),
+        date: clip(signal?.date, 20) || clip(matched?.publishedAt, 20),
+        source: clip(signal?.source, 30) || clip(matched?.sourceName, 30),
+        url,
+        verified: Boolean(matched),
+      };
+    })
     .filter((signal) => signal.content)
     .slice(0, 5);
+
+  const evidenceLevel = evidenceLevelFor({ signalCount: signals.length, evidenceCount: evidenceItems.length });
+  const insufficient = evidenceLevel === "不足";
+  const desireScore = insufficient ? null : parsedScore;
+  const desireLevel = desireScore === null ? "不足" : desireScore >= 7 ? "高" : desireScore >= 4 ? "中" : "低";
 
   return {
     brand: clip(brand, 40) || clip(value?.brand, 40),
     desireScore,
     desireLevel,
-    scoreLabel: clip(value?.scoreLabel, 60) || "未查到明确判断依据",
+    evidenceLevel,
+    scoreLabel: insufficient ? "未查到可核实的近期动作" : clip(value?.scoreLabel, 60) || "未查到明确判断依据",
     signals,
     brandStrategy: clip(value?.brandStrategy, 400) || "未查到",
     targetAudience: clip(value?.targetAudience, 400) || "未查到",

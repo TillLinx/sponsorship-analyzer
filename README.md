@@ -11,11 +11,11 @@
 
 ## Project Map
 
-- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 找潜在品牌), access-code gate, recent searches.
+- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 找潜在品牌), access-code gate, recent searches, local follow-up outcomes.
 - `src/main.jsx`: React entry.
-- `src/styles.css`: design tokens and full UI styles (dark masthead, neutral base, verdict colors).
-- `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search, web search model call, normalization.
-- `api/potential-brands.js` + `api/potentialBrandsCore.js` + `api/discoverBrandsCore.js`: line 2 — four-source list crawl, brand review, candidate ranking and potential-sponsor analysis.
+- `src/styles.css`: design tokens and full UI styles (dark graphite workspace, green accent, verdict colors).
+- `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search, web search model call, signal verification, evidence level, normalization.
+- `api/potential-brands.js` + `api/potentialBrandsCore.js` + `api/discoverBrandsCore.js`: line 2 — four-source list crawl, brand review, candidate ranking (action weight + recency + brand-name merge) and potential-sponsor analysis.
 - `api/model.js`: shared Bailian model caller with timeout, classified errors, optional web search.
 - `api/guard.js`: access code, per-IP rate limit, error body helper.
 - `docs/DESIGN.md`: UI contract (two-line layout, palette, type scale, states).
@@ -54,7 +54,9 @@ Rate limit: 20 requests / minute / IP (in-memory per serverless instance).
 
 Request: `{ "brand": "瑞幸" }` (1–40 chars).
 
-Flow: parallel site search on SocialBeta (`/search/<brand>`) and 数英 (`/search?kw=<brand>`); then one Bailian call with web search enabled (`enable_search: true`, `forced_search: true`, `freshness: 180`, `enable_thinking: false`). Facts must come only from these sources; missing fields are `未查到`.
+Flow: parallel site search on SocialBeta (`/search/<brand>`) and 数英 (`/search?kw=<brand>`); then one Bailian call with web search enabled (`enable_search: true`, `forced_search: true`, `freshness: 180`, `enable_thinking: false`; Bailian only accepts freshness 7/30/180/365, the prompt enforces the 90-day cutoff). Facts must come only from these sources; missing fields are `未查到`.
+
+Server-side post-rules: each signal is checked against the site evidence URLs (`verified: true` only on a URL match, source/date backfilled from the matched item); `evidenceLevel` is derived from signal count + site evidence count (`充足` ≥3, `有限` 1–2, `不足` 0). When `证据不足`, `desireScore` is `null` and `desireLevel` is `不足` (no 1–10 score is issued). The `webSearch` object records that search was requested; Bailian's compatible-mode response carries no citation metadata, so search results cannot be independently verified.
 
 Response:
 
@@ -66,15 +68,16 @@ Response:
     "brand": "瑞幸",
     "desireScore": 8,
     "desireLevel": "高",
+    "evidenceLevel": "充足",
     "scoreLabel": "高频联名 + 新品推广，营销预算活跃",
-    "signals": [{ "type": "联名", "content": "", "date": "2026-12-07", "source": "SocialBeta", "url": "https://..." }],
+    "signals": [{ "type": "联名", "content": "", "date": "2026-12-07", "source": "SocialBeta", "url": "https://...", "verified": true }],
     "brandStrategy": "", "targetAudience": "", "timing": "", "approach": "", "redFlags": "",
     "outreach": { "wechat": "", "emailSubject": "", "emailBody": "", "referral": "" }
   },
   "evidence": [{ "title": "", "url": "", "sourceName": "SocialBeta", "publishedAt": "2026-12-14" }],
   "sourceStatus": [{ "key": "socialbeta", "name": "SocialBeta", "ok": true, "itemCount": 12 }],
   "degraded": false,
-  "webSearch": true
+  "webSearch": { "requested": true, "evaluateDays": 90, "freshnessDays": 180 }
 }
 ```
 
@@ -82,7 +85,7 @@ Response:
 
 Request: `{}`.
 
-Flow: crawl four list pages (数英 / 广告门 / SocialBeta / 梅花网) → model brand review of the newest 60 items in two batches of 30 → rank candidate brands (action priority 代言 > 联名 > 新品 > campaign > 出海 > 门店 > 其他, dedupe, top 10, up to 4 items each) → model analysis → validated results.
+Flow: crawl four list pages (数英 / 广告门 / SocialBeta / 梅花网) → model brand review of the newest 90 items in three batches of 30 → merge brand-name variants (width/case/whitespace, prefix variants such as 瑞幸 / 瑞幸咖啡) → rank candidate brands by action weight (代言 > 联名 > 新品 > campaign > 出海 > 门店 > 其他) × recency decay (7/14/30-day steps), top 10, up to 4 items each → model analysis → validated results.
 
 Response:
 
@@ -104,7 +107,11 @@ Response:
 }
 ```
 
-Rules enforced server-side: source `ok` only when HTTP 200 and items > 0; `优先联系` without a valid cited evidence id is downgraded to `观察`; non-brand entities should be `暂缓`; missing model output degrades to `观察` with an explicit reason.
+Rules enforced server-side: source `ok` only when HTTP 200 and items > 0; `优先联系` without a valid cited evidence id is downgraded to `观察`; non-brand entities (media, agencies, industry bodies — matched by a server-side name/suffix check in addition to the model rule) are forced to `暂缓` with `whyNow: "非品牌方"`; missing model output degrades to `观察` with an explicit reason.
+
+## Local Follow-up Loop
+
+查品牌结果页的「跟进记录」（已联系 / 已回复 / 已合作 / 暂不联系）只写入浏览器 localStorage（`sponsorship-analyzer:outcomes`），记录当时评分与时间；首页显示汇总。数据不出本机，服务端无用户数据。
 
 ## Deploy
 
