@@ -3,11 +3,11 @@ import { afterEach, test } from "node:test";
 
 import { callModel, extractJson, ModelError } from "./model.js";
 
-const originalKey = process.env.MINIMAX_API_KEY;
+const originalKey = process.env.BAILIAN_API_KEY;
 
 function setKey(value) {
-  if (value === undefined) delete process.env.MINIMAX_API_KEY;
-  else process.env.MINIMAX_API_KEY = value;
+  if (value === undefined) delete process.env.BAILIAN_API_KEY;
+  else process.env.BAILIAN_API_KEY = value;
 }
 
 afterEach(() => setKey(originalKey));

@@ -8,9 +8,9 @@ export class ModelError extends Error {
 
 export function modelConfig() {
   return {
-    apiKey: process.env.MINIMAX_API_KEY,
-    baseUrl: (process.env.MINIMAX_BASE_URL || "https://api.minimaxi.com/v1").replace(/\/$/, ""),
-    model: process.env.MINIMAX_MODEL || "MiniMax-M3",
+    apiKey: process.env.BAILIAN_API_KEY,
+    baseUrl: (process.env.BAILIAN_BASE_URL || "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1").replace(/\/$/, ""),
+    model: process.env.BAILIAN_MODEL || "deepseek-v4.1-flash-1214",
   };
 }
 
@@ -44,7 +44,7 @@ export async function callModel({
   fetchImpl = fetch,
 }) {
   const { apiKey, baseUrl, model } = modelConfig();
-  if (!apiKey) throw new ModelError("missing_key", "MINIMAX_API_KEY is not configured");
+  if (!apiKey) throw new ModelError("missing_key", "BAILIAN_API_KEY is not configured");
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -56,9 +56,9 @@ export async function callModel({
       signal: controller.signal,
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new ModelError("model_failed", `MiniMax HTTP ${response.status}`);
+    if (!response.ok) throw new ModelError("model_failed", `Bailian HTTP ${response.status}`);
     const content = data?.choices?.[0]?.message?.content;
-    if (!content) throw new ModelError("model_failed", "MiniMax returned empty content");
+    if (!content) throw new ModelError("model_failed", "Bailian returned empty content");
     return content;
   } catch (error) {
     if (error instanceof ModelError) throw error;

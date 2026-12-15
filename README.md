@@ -2,7 +2,7 @@
 
 给 IP 方（找赞助的人）用的赞助线索工具：填一次项目档案 → 扫描营销媒体的品牌动作 → 按判据给出带证据的接触名单 → 导出可转发的报告。
 
-前端是 React + Vite，后端是 Vercel Serverless Function（Node ESM），模型走 MiniMax OpenAI-compatible chat completions。
+前端是 React + Vite，后端是 Vercel Serverless Function（Node ESM），模型走阿里云百炼 OpenAI-compatible chat completions（Token Plan 端点，默认模型 DeepSeek-V4.1-Flash-1214）。
 
 设计与决策记录：`docs/specs/2026-12-15-sponsor-lead-v1-design.md`
 
@@ -14,7 +14,7 @@
 - `src/icons.jsx`: generated inline Tabler SVG icon set (only icons in use).
 - `api/discover-brands.js` + `api/discoverBrandsCore.js`: scan 数英 / 广告门 / SocialBeta / 梅花网 list pages for recent brand actions; source health; model pass that extracts brand + action type.
 - `api/assess.js` + `api/assessCore.js`: validate request, evaluate candidates against the project profile (5 criteria, hard exclusivity veto, 4 tiers), evidence-citation rules.
-- `api/model.js`: shared MiniMax caller with timeout and classified errors.
+- `api/model.js`: shared Bailian model caller with timeout and classified errors.
 - `api/guard.js`: access code, per-IP rate limit, error body helper.
 - `docs/specs/`, `docs/plans/`: design spec and implementation plan.
 
@@ -31,12 +31,12 @@ For local API testing, create `.env.local` from `.env.example` and add a real ke
 
 Required:
 
-- `MINIMAX_API_KEY`: MiniMax API key.
+- `BAILIAN_API_KEY`: Bailian Token Plan API key (`sk-sp-` prefix).
 
 Optional:
 
-- `MINIMAX_BASE_URL`: defaults to `https://api.minimaxi.com/v1`.
-- `MINIMAX_MODEL`: defaults to `MiniMax-M3`.
+- `BAILIAN_BASE_URL`: defaults to `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`.
+- `BAILIAN_MODEL`: defaults to `deepseek-v4.1-flash-1214`.
 - `ACCESS_CODE`: shared access code. When set, every API request must send header `x-access-code`. When unset (local dev), requests pass without a code.
 
 ## API
@@ -87,7 +87,7 @@ Response: `{ assessedAt, results: [{ brand, tier, brandCategory, criteria, reaso
 
 Vercel settings: Framework `Vite`, Build Command `npm run build`, Output Directory `dist`.
 
-1. Add or update environment variables in Vercel Project Settings (`MINIMAX_API_KEY`, `ACCESS_CODE`).
+1. Add or update environment variables in Vercel Project Settings (`BAILIAN_API_KEY`, `ACCESS_CODE`).
 2. Run `npm run build` locally before deploying.
 3. Deploy with `npx vercel --prod --yes`, or push to Git if connected.
 

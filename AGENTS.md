@@ -34,5 +34,5 @@ Design spec: `docs/specs/2026-12-15-sponsor-lead-v1-design.md`. Plan: `docs/plan
 
 - Node ESM (`"type": "module"` in package.json). API files are Vercel serverless handlers (default export `handler(req, res)`).
 - `api/*Core.js` = pure/testable logic; `api/<name>.js` = thin handler + model call.
-- Keep secrets in `.env.local` / Vercel env; never commit `MINIMAX_API_KEY`.
+- Keep secrets in `.env.local` / Vercel env; never commit `BAILIAN_API_KEY`.
 - Git commits: repo has no configured identity — use `git -c user.name="TillLinx" -c user.email="TillLinx@users.noreply.github.com" commit ...`. Never write git config.

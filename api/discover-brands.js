@@ -16,7 +16,7 @@ export default async function handler(req, res) {
   let reviewSource = "none";
   let items = discovery.items;
 
-  if (items.length > 0 && process.env.MINIMAX_API_KEY) {
+  if (items.length > 0 && process.env.BAILIAN_API_KEY) {
     const targets = items.slice(0, MAX_REVIEW_ITEMS);
     const chunks = [];
     for (let i = 0; i < targets.length; i += REVIEW_CHUNK_SIZE) {

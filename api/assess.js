@@ -26,8 +26,8 @@ export default async function handler(req, res) {
 
   let modelValue = null;
   if (withEvidence.length > 0) {
-    if (!process.env.MINIMAX_API_KEY) {
-      return res.status(500).json(errorBody("missing_key", "MINIMAX_API_KEY 未配置"));
+    if (!process.env.BAILIAN_API_KEY) {
+      return res.status(500).json(errorBody("missing_key", "BAILIAN_API_KEY 未配置"));
     }
     try {
       const content = await callModel({
