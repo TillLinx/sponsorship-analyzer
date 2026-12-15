@@ -93,6 +93,14 @@ button:disabled {
   font-size: 15px;
   font-weight: 700;
   color: var(--ink);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+}
+
+.brand:hover span {
+  text-decoration: underline;
 }
 
 .brand img {
@@ -143,6 +151,37 @@ button:disabled {
 .mode-tab.is-active {
   color: var(--ink);
   border-bottom-color: var(--ink);
+}
+
+.btn-text.home-link {
+  margin-left: auto;
+  padding-bottom: 12px;
+  color: var(--mut);
+  font-weight: 500;
+}
+
+.btn-text.home-link:hover {
+  color: var(--ink);
+}
+
+.last-result {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--mut);
+}
+
+.last-result p {
+  margin: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.last-result .btn-text {
+  font-size: 12px;
 }
 
 /* buttons */

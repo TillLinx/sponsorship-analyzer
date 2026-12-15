@@ -366,6 +366,7 @@ function PotentialBrandCard({ item, onCheckBrand }) {
 
 export default function App() {
   const [tab, setTab] = useState("brand");
+  const [brandHome, setBrandHome] = useState(true);
   const [needAccess, setNeedAccess] = useState(false);
   const [accessInput, setAccessInput] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
@@ -381,6 +382,7 @@ export default function App() {
     const brand = String(rawBrand ?? brandInput).trim().slice(0, 40);
     if (!brand || brandResult.status === "loading") return;
     setTab("brand");
+    setBrandHome(false);
     setBrandInput(brand);
     const request = createRequest(58000);
     brandReq.current = request;
@@ -480,15 +482,20 @@ export default function App() {
   const mainResults = potentialResults.filter((item) => item.tier !== "暂缓");
   const pausedResults = potentialResults.filter((item) => item.tier === "暂缓");
   const recentToShow = recentBrands.filter((brand) => !SUGGESTED_BRANDS.includes(brand));
+  const atBrandHome = tab === "brand" && (brandHome || brandResult.status === "idle");
+  const goHome = () => {
+    setTab("brand");
+    setBrandHome(true);
+  };
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="topbar-inner">
-          <span className="brand">
+          <button type="button" className="brand" onClick={goHome} title="返回首页">
             <img src="/logo.svg" alt="" />
             <span>赞助情报分析</span>
-          </span>
+          </button>
           <span className="topbar-note">内部邀请试用</span>
         </div>
       </header>
@@ -513,6 +520,11 @@ export default function App() {
           >
             找潜在品牌
           </button>
+          {!atBrandHome && (
+            <button type="button" className="btn-text home-link" onClick={goHome}>
+              ← 返回首页
+            </button>
+          )}
         </nav>
 
         {needAccess && (
@@ -534,7 +546,7 @@ export default function App() {
           </div>
         )}
 
-        {tab === "brand" && brandResult.status === "idle" && (
+        {tab === "brand" && (brandResult.status === "idle" || brandHome) && (
           <section className="hero">
             <h1>查一查，这个品牌想不想赞助</h1>
             <form
@@ -577,7 +589,18 @@ export default function App() {
           </section>
         )}
 
-        {tab === "brand" && brandResult.status !== "idle" && (
+        {tab === "brand" && brandResult.status === "done" && brandHome && (
+          <section className="last-result">
+            <p>
+              上次查询：{brandResult.brand}
+              <button type="button" className="btn-text" onClick={() => setBrandHome(false)}>
+                查看结果 →
+              </button>
+            </p>
+          </section>
+        )}
+
+        {tab === "brand" && brandResult.status !== "idle" && !brandHome && (
           <>
             <form
               className="search search-compact"
