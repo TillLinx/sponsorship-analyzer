@@ -1222,11 +1222,12 @@ button:disabled {
 
 @media (max-width: 880px) {
   .hero-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) 200px;
+    gap: 16px;
   }
 
-  .radar {
-    display: none;
+  .radar svg {
+    max-width: 200px;
   }
 
   .result-grid {
@@ -1234,7 +1235,7 @@ button:disabled {
   }
 
   .feature-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, 1fr);
     gap: 16px;
   }
 }
@@ -1275,6 +1276,23 @@ button:disabled {
 
   .search .btn-cta {
     width: 100%;
+  }
+
+  .hero-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .radar {
+    align-items: flex-start;
+  }
+
+  .radar svg {
+    max-width: 200px;
+  }
+
+  .feature-grid {
+    grid-template-columns: 1fr;
   }
 
   .facts-grid {
