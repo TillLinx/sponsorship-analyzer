@@ -117,98 +117,13 @@ function safeHref(url) {
   return /^https?:\/\//i.test(String(url || "")) ? String(url) : "#";
 }
 
-function BrandRadar() {
+function ScoreMeter({ score, tone }) {
+  const value = Math.max(1, Math.min(10, Number(score) || 1));
   return (
-    <div className="radar" aria-hidden="true">
-      <svg viewBox="0 0 320 320" role="presentation">
-        <circle cx="160" cy="160" r="140" className="radar-ring" />
-        <circle cx="160" cy="160" r="100" className="radar-ring" />
-        <circle cx="160" cy="160" r="60" className="radar-ring" />
-        <line x1="20" y1="160" x2="300" y2="160" className="radar-axis" />
-        <line x1="160" y1="20" x2="160" y2="300" className="radar-axis" />
-        <g className="radar-sweep">
-          <path d="M160 160 L300 160 A140 140 0 0 1 286 208 Z" className="radar-wedge" />
-          <line x1="160" y1="160" x2="300" y2="160" className="radar-beam" />
-        </g>
-        <g className="radar-blip radar-blip-1">
-          <circle cx="236" cy="98" r="4" />
-          <text x="248" y="102">瑞幸</text>
-        </g>
-        <g className="radar-blip radar-blip-2">
-          <circle cx="84" cy="96" r="4" />
-          <text x="72" y="100" textAnchor="end">Miu Miu</text>
-        </g>
-        <g className="radar-blip radar-blip-3">
-          <circle cx="238" cy="226" r="4" />
-          <text x="250" y="230">星巴克</text>
-        </g>
-        <g className="radar-blip radar-blip-4">
-          <circle cx="82" cy="232" r="4" />
-          <text x="70" y="236" textAnchor="end">小米</text>
-        </g>
-        <circle cx="160" cy="160" r="5" className="radar-center" />
-        <circle cx="160" cy="160" r="16" className="radar-ping" />
-      </svg>
-      <span className="radar-caption">示意：营销媒体动作里的品牌信号</span>
-    </div>
-  );
-}
-
-function ScoreGauge({ score, tone }) {
-  const clamped = Math.max(1, Math.min(10, Number(score) || 1));
-  const cx = 120;
-  const cy = 100;
-  const r = 80;
-  const dots = Array.from({ length: 10 }, (_, index) => {
-    const angle = Math.PI - ((index + 0.5) / 10) * Math.PI;
-    return { x: cx + r * Math.cos(angle), y: cy - r * Math.sin(angle), on: index < clamped };
-  });
-  const needleAngle = Math.PI - (clamped / 10) * Math.PI;
-  const nx = cx + (r - 22) * Math.cos(needleAngle);
-  const ny = cy - (r - 22) * Math.sin(needleAngle);
-  return (
-    <svg className={`gauge fill-${tone}`} viewBox="0 0 240 120" role="img" aria-label={`赞助意愿 ${clamped} / 10`}>
-      <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`} className="gauge-track" />
-      {dots.map((dot, index) => (
-        <circle key={index} cx={dot.x} cy={dot.y} r="4" className={dot.on ? "gauge-dot gauge-dot-on" : "gauge-dot"} />
+    <div className={`score-meter fill-${tone}`} role="img" aria-label={`赞助意愿 ${value} / 10`}>
+      {Array.from({ length: 10 }, (_, index) => (
+        <span key={index} className={index < value ? "score-seg score-seg-on" : "score-seg"} />
       ))}
-      <line x1={cx} y1={cy} x2={nx} y2={ny} className="gauge-needle" />
-      <circle cx={cx} cy={cy} r="4" className="gauge-hub" />
-      <text x={cx} y={cy - 12} textAnchor="middle" className="gauge-value">
-        {clamped}
-      </text>
-      <text x={cx} y={cy + 16} textAnchor="middle" className="gauge-unit">
-        / 10
-      </text>
-    </svg>
-  );
-}
-
-const POTENTIAL_TIERS = [
-  ["优先联系", "tone-ok"],
-  ["观察", "tone-warn"],
-  ["暂缓", "tone-mut"],
-];
-
-function TierBar({ results }) {
-  const total = results.length || 1;
-  return (
-    <div className="tier-bar">
-      <div className="tier-bar-track" aria-hidden="true">
-        {POTENTIAL_TIERS.map(([tier, tone]) => {
-          const count = results.filter((item) => item.tier === tier).length;
-          if (!count) return null;
-          return <span key={tier} className={`tier-bar-seg bg-${tone}`} style={{ width: `${(count / total) * 100}%` }} />;
-        })}
-      </div>
-      <div className="tier-legend">
-        {POTENTIAL_TIERS.map(([tier, tone]) => (
-          <span key={tier} className="tier-legend-item">
-            <span className={`tier-legend-dot bg-${tone}`} aria-hidden="true" />
-            {tier} {results.filter((item) => item.tier === tier).length}
-          </span>
-        ))}
-      </div>
     </div>
   );
 }
@@ -287,111 +202,121 @@ function BrandResultView({ data, onCopy, copiedKey }) {
   const result = data.result;
   const tone = LEVEL_TONE[result.desireLevel] || "tone-mut";
   return (
-    <div className="result-grid">
-      <div>
-        <section className={`verdict ${tone}`}>
-          <div className="verdict-top">
-            <div>
-              <span className="eyebrow">赞助意愿</span>
-              <h2>{result.brand}</h2>
-            </div>
-            <span className="asof">数据时点：{formatUtc8(data.checkedAt)}</span>
+    <div className="result">
+      <section className="result-head">
+        <div className="result-head-top">
+          <div>
+            <span className="eyebrow">赞助意愿</span>
+            <h2>{result.brand}</h2>
           </div>
-          <div className="verdict-body">
-            <ScoreGauge score={result.desireScore} tone={tone} />
-            <div className="verdict-copy">
-              <span className={`level-badge ${tone}`}>{result.desireLevel}意愿</span>
-              <p>{result.scoreLabel}</p>
-            </div>
+          <span className="asof">数据时点：{formatUtc8(data.checkedAt)}</span>
+        </div>
+        <div className="score-row">
+          <span className="score-num">{result.desireScore}</span>
+          <span className="score-max">/10</span>
+          <span className={`level-badge ${tone}`}>{result.desireLevel}意愿</span>
+          <p className="score-label">{result.scoreLabel}</p>
+        </div>
+        <ScoreMeter score={result.desireScore} tone={tone} />
+      </section>
+
+      <section className="block">
+        <h3>近期动作与信号</h3>
+        <SignalList signals={result.signals} />
+      </section>
+
+      <section className="block">
+        <h3>判断依据</h3>
+        <div className="facts-grid">
+          <div>
+            <h4>当前营销重点</h4>
+            <p>{result.brandStrategy}</p>
           </div>
-        </section>
-
-        <section className="sheet">
-          <h3>近期动作与信号</h3>
-          <SignalList signals={result.signals} />
-        </section>
-
-        <section className="sheet">
-          <h3>判断依据</h3>
-          <div className="facts-grid">
-            <div>
-              <h4>当前营销重点</h4>
-              <p>{result.brandStrategy}</p>
-            </div>
-            <div>
-              <h4>目标人群</h4>
-              <p>{result.targetAudience}</p>
-            </div>
-            <div>
-              <h4>时机窗口</h4>
-              <p>{result.timing}</p>
-            </div>
-            <div>
-              <h4>风险与不确定</h4>
-              <p>{result.redFlags}</p>
-            </div>
+          <div>
+            <h4>目标人群</h4>
+            <p>{result.targetAudience}</p>
           </div>
-        </section>
+          <div>
+            <h4>时机窗口</h4>
+            <p>{result.timing}</p>
+          </div>
+          <div>
+            <h4>风险与不确定</h4>
+            <p>{result.redFlags}</p>
+          </div>
+        </div>
+      </section>
 
-        <section className="sheet sheet-accent">
-          <h3>切入角度</h3>
-          <p className="approach-text">{result.approach}</p>
-        </section>
+      <section className="block">
+        <h3>切入角度</h3>
+        <p className="approach-text">{result.approach}</p>
+      </section>
 
-        {result.outreach && (
-          <section className="sheet">
-            <h3>开场话术</h3>
-            <div className="outreach-list">
-              {OUTREACH_ITEMS.filter(([key]) => result.outreach[key]).map(([key, label]) => (
-                <div className="outreach-row" key={key}>
-                  <div className="outreach-head">
-                    <h4>{label}</h4>
-                    <button
-                      type="button"
-                      className="btn-ghost btn-xs"
-                      onClick={() => onCopy(result.outreach[key], `${result.brand}:${key}`)}
-                    >
-                      {copiedKey === `${result.brand}:${key}` ? "已复制" : "复制"}
-                    </button>
-                  </div>
-                  <p>{result.outreach[key]}</p>
+      {result.outreach && (
+        <section className="block">
+          <h3>开场话术</h3>
+          <div className="outreach-list">
+            {OUTREACH_ITEMS.filter(([key]) => result.outreach[key]).map(([key, label]) => (
+              <div className="outreach-row" key={key}>
+                <div className="outreach-head">
+                  <h4>{label}</h4>
+                  <button
+                    type="button"
+                    className="btn-text"
+                    onClick={() => onCopy(result.outreach[key], `${result.brand}:${key}`)}
+                  >
+                    {copiedKey === `${result.brand}:${key}` ? "已复制" : "复制"}
+                  </button>
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
+                <p>{result.outreach[key]}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="block">
+        <div className="sources-grid">
+          <div>
+            <h3>取证来源</h3>
+            <SourceStatusList sourceStatus={data.sourceStatus} webSearch={data.webSearch} />
+            <p className="side-note">证据只来自公开检索；查不到不等于没有。</p>
+          </div>
+          <div>
+            <h3>媒体条目</h3>
+            <EvidenceList items={data.evidence} />
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+const POTENTIAL_TIERS = [
+  ["优先联系", "tone-ok"],
+  ["观察", "tone-warn"],
+  ["暂缓", "tone-mut"],
+];
+
+function TierBar({ results }) {
+  const total = results.length || 1;
+  return (
+    <div className="tier-bar">
+      <div className="tier-bar-track" aria-hidden="true">
+        {POTENTIAL_TIERS.map(([tier, tone]) => {
+          const count = results.filter((item) => item.tier === tier).length;
+          if (!count) return null;
+          return <span key={tier} className={`tier-bar-seg bg-${tone}`} style={{ width: `${(count / total) * 100}%` }} />;
+        })}
       </div>
-
-      <aside className="result-side">
-        <section className="side-card">
-          <h3>取证来源</h3>
-          <SourceStatusList sourceStatus={data.sourceStatus} webSearch={data.webSearch} />
-          <p className="side-note">证据只来自公开检索；查不到不等于没有。</p>
-        </section>
-
-        <section className="side-card">
-          <h3>媒体条目</h3>
-          <EvidenceList items={data.evidence} />
-        </section>
-
-        <section className="side-card">
-          <h3>怎么读评分</h3>
-          <dl className="scale-legend">
-            <div>
-              <dt className="tone-ok">7–10</dt>
-              <dd>高意愿：近期投放、联名、代言活跃</dd>
-            </div>
-            <div>
-              <dt className="tone-warn">4–6</dt>
-              <dd>中意愿：有零散营销动作</dd>
-            </div>
-            <div>
-              <dt className="tone-mut">1–3</dt>
-              <dd>低意愿：未见近期营销动作</dd>
-            </div>
-          </dl>
-        </section>
-      </aside>
+      <div className="tier-legend">
+        {POTENTIAL_TIERS.map(([tier, tone]) => (
+          <span key={tier} className="tier-legend-item">
+            <span className={`tier-legend-dot bg-${tone}`} aria-hidden="true" />
+            {tier} {results.filter((item) => item.tier === tier).length}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -431,7 +356,7 @@ function PotentialBrandCard({ item, onCheckBrand }) {
         </ul>
       )}
       <div className="brand-card-foot">
-        <button type="button" className="link-btn" onClick={() => onCheckBrand(item.brand)}>
+        <button type="button" className="btn-text" onClick={() => onCheckBrand(item.brand)}>
           查它的赞助意愿 →
         </button>
       </div>
@@ -554,120 +479,42 @@ export default function App() {
   const potentialResults = potential.status === "done" ? potential.data.results || [] : [];
   const mainResults = potentialResults.filter((item) => item.tier !== "暂缓");
   const pausedResults = potentialResults.filter((item) => item.tier === "暂缓");
+  const recentToShow = recentBrands.filter((brand) => !SUGGESTED_BRANDS.includes(brand));
 
   return (
     <div className="app">
-      <header className="masthead">
-        <div className="masthead-inner">
-          <div className="brandbar">
-            <span className="brand">
-              <img src="/logo.svg" alt="" />
-              <span>赞助情报分析</span>
-            </span>
-            <span className="brand-tag">内部邀请试用</span>
-          </div>
-
-          <div className="tabs" role="tablist" aria-label="两条线">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "brand"}
-              className={`tab${tab === "brand" ? " tab-active" : ""}`}
-              onClick={() => setTab("brand")}
-            >
-              <span className="tab-title">查品牌</span>
-              <span className="tab-sub">品牌赞助意愿</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "potential"}
-              className={`tab${tab === "potential" ? " tab-active" : ""}`}
-              onClick={() => setTab("potential")}
-            >
-              <span className="tab-title">找潜在品牌</span>
-              <span className="tab-sub">数据源扫描</span>
-            </button>
-          </div>
-
-          <div className="hero-grid">
-            <div className="hero-main">
-              {tab === "brand" ? (
-                <>
-                  <div className="hero">
-                    <h1>这个品牌，现在想不想花钱赞助？</h1>
-                    <p>输入品牌名，联网检索最近 90 天的公开动作，判断赞助意愿，给出切入角度和开场话术。</p>
-                  </div>
-                  <form
-                    className="search"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      checkBrand();
-                    }}
-                  >
-                    <input
-                      value={brandInput}
-                      onChange={(event) => setBrandInput(event.target.value)}
-                      placeholder="输入品牌名，例如：瑞幸"
-                      maxLength={40}
-                      aria-label="品牌名"
-                    />
-                    <button type="submit" className="btn-cta" disabled={!brandInput.trim() || brandResult.status === "loading"}>
-                      {brandResult.status === "loading" ? "查询中…" : "查赞助意愿"}
-                    </button>
-                  </form>
-                  <div className="quick-row">
-                    <span className="quick-label">试试</span>
-                    {SUGGESTED_BRANDS.map((brand) => (
-                      <button
-                        key={brand}
-                        type="button"
-                        className="quick-chip"
-                        onClick={() => checkBrand(brand)}
-                        disabled={brandResult.status === "loading"}
-                      >
-                        {brand}
-                      </button>
-                    ))}
-                    {recentBrands.length > 0 && (
-                      <>
-                        <span className="quick-label">最近查过</span>
-                        {recentBrands.map((brand) => (
-                          <button
-                            key={`recent-${brand}`}
-                            type="button"
-                            className="quick-chip"
-                            onClick={() => checkBrand(brand)}
-                            disabled={brandResult.status === "loading"}
-                          >
-                            {brand}
-                          </button>
-                        ))}
-                      </>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="hero">
-                    <h1>最近哪些品牌，可能愿意掏钱赞助？</h1>
-                    <p>拉取数英、广告门、SocialBeta、梅花网最近的品牌动作，自动分析哪些是值得联系的潜在赞助品牌。</p>
-                  </div>
-                  <div className="scan-bar">
-                    <button type="button" className="btn-cta" onClick={runPotential} disabled={potential.status === "loading"}>
-                      {potential.status === "loading" ? "扫描分析中…" : "扫描潜在品牌"}
-                    </button>
-                    <span className="scan-note">四个营销媒体最近动作 · 约 30 秒</span>
-                  </div>
-                </>
-              )}
-            </div>
-            <BrandRadar />
-          </div>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <span className="brand">
+            <img src="/logo.svg" alt="" />
+            <span>赞助情报分析</span>
+          </span>
+          <span className="topbar-note">内部邀请试用</span>
         </div>
       </header>
 
-      <main className="page">
+      <main className="main">
+        <nav className="mode-bar" role="tablist" aria-label="两条线">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "brand"}
+            className={`mode-tab${tab === "brand" ? " is-active" : ""}`}
+            onClick={() => setTab("brand")}
+          >
+            查品牌
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "potential"}
+            className={`mode-tab${tab === "potential" ? " is-active" : ""}`}
+            onClick={() => setTab("potential")}
+          >
+            找潜在品牌
+          </button>
+        </nav>
+
         {needAccess && (
           <div className="gate" role="alert">
             <span>需要访问码</span>
@@ -681,55 +528,99 @@ export default function App() {
               placeholder="输入访问码，确认后自动重试"
               aria-label="访问码"
             />
-            <button type="button" className="btn-secondary btn-sm" onClick={submitAccess}>
+            <button type="button" className="btn-secondary" onClick={submitAccess}>
               确认
             </button>
           </div>
         )}
 
-        {tab === "brand" && (
+        {tab === "brand" && brandResult.status === "idle" && (
+          <section className="hero">
+            <h1>查一查，这个品牌想不想赞助</h1>
+            <form
+              className="search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                checkBrand();
+              }}
+            >
+              <input
+                value={brandInput}
+                onChange={(event) => setBrandInput(event.target.value)}
+                placeholder="输入品牌名，例如：瑞幸"
+                maxLength={40}
+                aria-label="品牌名"
+              />
+              <button type="submit" className="btn-cta" disabled={!brandInput.trim()}>
+                查赞助意愿
+              </button>
+            </form>
+            <div className="try-row">
+              <span>试试</span>
+              {SUGGESTED_BRANDS.map((brand) => (
+                <button key={brand} type="button" className="btn-text" onClick={() => checkBrand(brand)}>
+                  {brand}
+                </button>
+              ))}
+              {recentToShow.length > 0 && (
+                <>
+                  <span className="try-sep">·</span>
+                  <span>最近查过</span>
+                  {recentToShow.map((brand) => (
+                    <button key={`recent-${brand}`} type="button" className="btn-text" onClick={() => checkBrand(brand)}>
+                      {brand}
+                    </button>
+                  ))}
+                </>
+              )}
+            </div>
+          </section>
+        )}
+
+        {tab === "brand" && brandResult.status !== "idle" && (
           <>
-            {brandResult.status === "idle" && (
-              <section className="state-card">
-                <h2>输入一个品牌，看看它现在想不想赞助</h2>
-                <p>结果会给出四块内容：赞助意愿评分、近期动作与信号、切入角度，以及可以直接用的开场话术。</p>
-                <div className="feature-grid">
-                  <div>
-                    <h3>近期动作</h3>
-                    <p>来自 SocialBeta、数英站内检索和联网搜索，逐条标出时间和来源。</p>
-                  </div>
-                  <div>
-                    <h3>赞助意愿 1–10</h3>
-                    <p>近期有活跃投放、联名、代言、新品推广 → 高；只有零散动作 → 中；查不到 → 低。</p>
-                  </div>
-                  <div>
-                    <h3>怎么联系</h3>
-                    <p>切入角度，加微信开场白、邮件标题与正文、转介绍话术。</p>
-                  </div>
-                </div>
-              </section>
-            )}
+            <form
+              className="search search-compact"
+              onSubmit={(event) => {
+                event.preventDefault();
+                checkBrand();
+              }}
+            >
+              <input
+                value={brandInput}
+                onChange={(event) => setBrandInput(event.target.value)}
+                placeholder="输入品牌名，例如：瑞幸"
+                maxLength={40}
+                aria-label="品牌名"
+              />
+              <button
+                type="submit"
+                className="btn-cta"
+                disabled={!brandInput.trim() || brandResult.status === "loading"}
+              >
+                {brandResult.status === "loading" ? "查询中…" : "查赞助意愿"}
+              </button>
+            </form>
 
             {brandResult.status === "loading" && (
-              <section className="state-card">
-                <h2>正在查「{brandResult.brand}」</h2>
-                <p>检索 SocialBeta、数英的近期条目，再联网搜索最近 90 天的公开营销动作，随后判断赞助意愿。大约需要 10–25 秒。</p>
-                <div className="state-actions">
-                  <button type="button" className="btn-secondary" onClick={cancelBrand}>
-                    取消
-                  </button>
+              <section className="status">
+                <div className="progress" aria-hidden="true">
+                  <span />
                 </div>
+                <p>正在查「{brandResult.brand}」：检索媒体条目，联网搜索近 90 天动作，再判断赞助意愿。约 10–25 秒。</p>
+                <button type="button" className="btn-text" onClick={cancelBrand}>
+                  取消
+                </button>
               </section>
             )}
 
             {brandResult.status === "error" && (
-              <section className="state-card">
-                <h2>查询没成功</h2>
+              <section className="status">
                 <p className="error-line">{brandResult.error}</p>
-                <div className="state-actions">
+                <div className="status-actions">
                   <button
                     type="button"
-                    className="btn-cta btn-sm"
+                    className="btn-cta"
                     onClick={() => checkBrand(brandResult.brand || brandInput)}
                   >
                     重新查询
@@ -744,47 +635,50 @@ export default function App() {
           </>
         )}
 
-        {tab === "potential" && (
+        {tab === "potential" && potential.status === "idle" && (
+          <section className="hero">
+            <h1>找一找，最近谁愿意掏钱赞助</h1>
+            <div className="prompt-box">
+              <p>扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，自动找出值得联系的潜在赞助品牌。</p>
+              <button type="button" className="btn-cta" onClick={runPotential}>
+                扫描潜在品牌
+              </button>
+            </div>
+            <p className="hint-line">约 30 秒 · 失败来源会如实标出 · 非品牌方标暂缓</p>
+          </section>
+        )}
+
+        {tab === "potential" && potential.status !== "idle" && (
           <>
-            {potential.status === "idle" && (
-              <section className="state-card">
-                <h2>还没有扫描</h2>
-                <p>点上方「扫描潜在品牌」：抓取数英、广告门、SocialBeta、梅花网最近的品牌动作，整理品牌名，再判断哪些值得联系。</p>
-                <div className="feature-grid">
-                  <div>
-                    <h3>四源近期动作</h3>
-                    <p>数英 · 广告门 · SocialBeta · 梅花网；失败来源会写明原因。</p>
-                  </div>
-                  <div>
-                    <h3>潜在品牌分档</h3>
-                    <p>优先联系 / 观察 / 暂缓，非品牌方（代理商、行业机构）标暂缓。</p>
-                  </div>
-                  <div>
-                    <h3>一键深查</h3>
-                    <p>每张品牌卡都能跳到「查品牌」，判断它现在的赞助意愿和开场话术。</p>
-                  </div>
-                </div>
-              </section>
-            )}
+            <div className="prompt-box prompt-compact">
+              <p>数英 · 广告门 · SocialBeta · 梅花网</p>
+              <button
+                type="button"
+                className="btn-cta btn-sm"
+                onClick={runPotential}
+                disabled={potential.status === "loading"}
+              >
+                {potential.status === "loading" ? "扫描中…" : potential.status === "done" ? "重新扫描" : "扫描潜在品牌"}
+              </button>
+            </div>
 
             {potential.status === "loading" && (
-              <section className="state-card">
-                <h2>正在扫描和分析</h2>
-                <p>抓取四个营销媒体的最近动作，整理品牌名，再分析哪些是潜在赞助品牌。约 30 秒。</p>
-                <div className="state-actions">
-                  <button type="button" className="btn-secondary" onClick={cancelPotential}>
-                    取消
-                  </button>
+              <section className="status">
+                <div className="progress" aria-hidden="true">
+                  <span />
                 </div>
+                <p>正在抓取四个营销媒体的最近动作、整理品牌、分析潜在赞助品牌。约 30 秒。</p>
+                <button type="button" className="btn-text" onClick={cancelPotential}>
+                  取消
+                </button>
               </section>
             )}
 
             {potential.status === "error" && (
-              <section className="state-card">
-                <h2>扫描没成功</h2>
+              <section className="status">
                 <p className="error-line">{potential.error}</p>
-                <div className="state-actions">
-                  <button type="button" className="btn-cta btn-sm" onClick={runPotential}>
+                <div className="status-actions">
+                  <button type="button" className="btn-cta" onClick={runPotential}>
                     重新扫描
                   </button>
                 </div>
@@ -807,31 +701,22 @@ export default function App() {
                   <div className="notice notice-info">模型分析暂时不可用，下面先列出候选品牌的近期动作。</div>
                 )}
 
-                <section className="sheet sheet-tier">
-                  <TierBar results={potentialResults} />
-                </section>
-
-                <div className="scan-summary">
+                <div className="result-summary">
                   <p>
                     共扫描 {potential.data.itemCount} 条 · 识别 {potential.data.brandCount} 个品牌 · 筛出 {mainResults.length} 个潜在品牌
                     {pausedResults.length > 0 ? ` · ${pausedResults.length} 个暂缓` : ""}
                   </p>
                   <span className="asof">扫描时点：{formatUtc8(potential.data.generatedAt)}</span>
                 </div>
-
-                <section className="sheet sheet-source">
+                <div className="source-row">
                   <SourceStatusList sourceStatus={potential.data.sourceStatus} />
-                </section>
+                </div>
+                <TierBar results={potentialResults} />
 
-                {mainResults.length === 0 && (
-                  <section className="state-card">
-                    <h2>这次没有筛出优先联系或观察的品牌</h2>
-                    <p>可以稍后重新扫描，或者用「查品牌」直接查一个品牌。</p>
-                  </section>
-                )}
+                {mainResults.length === 0 && <p className="empty-line">这次没有筛出优先联系或观察的品牌。</p>}
 
                 {mainResults.length > 0 && (
-                  <div className="potential-list">
+                  <div className="brand-list">
                     {mainResults.map((item) => (
                       <PotentialBrandCard key={item.brand} item={item} onCheckBrand={checkBrand} />
                     ))}
@@ -841,7 +726,7 @@ export default function App() {
                 {pausedResults.length > 0 && (
                   <details className="more-group">
                     <summary>另有 {pausedResults.length} 个暂缓（非品牌方或信号不足）</summary>
-                    <div className="potential-list">
+                    <div className="brand-list">
                       {pausedResults.map((item) => (
                         <PotentialBrandCard key={item.brand} item={item} onCheckBrand={checkBrand} />
                       ))}
@@ -854,9 +739,7 @@ export default function App() {
         )}
 
         <footer className="foot">
-          <div className="foot-inner">
-            事实来自营销媒体与公开检索；模型只做整理与判断，不补造事实。查不到不等于没有。
-          </div>
+          事实来自营销媒体与公开检索；模型只做整理与判断，不补造事实。查不到不等于没有。
         </footer>
       </main>
     </div>
