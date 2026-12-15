@@ -52,7 +52,7 @@ export async function callModel({
     const response = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature }),
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature, enable_thinking: false }),
       signal: controller.signal,
     });
     const data = await response.json().catch(() => ({}));

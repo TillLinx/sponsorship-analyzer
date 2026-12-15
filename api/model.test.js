@@ -17,6 +17,7 @@ test("callModel returns content on success", async () => {
   const fetchImpl = async (url, options) => {
     assert.match(url, /\/chat\/completions$/);
     assert.equal(options.headers.Authorization, "Bearer test-key");
+    assert.equal(JSON.parse(options.body).enable_thinking, false);
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "hello" } }] }) };
   };
   const content = await callModel({ messages: [{ role: "user", content: "hi" }], fetchImpl });
