@@ -223,6 +223,75 @@ function applyCooperatedResults(results, cooperated) {
     .sort((a, b) => (rank[a.tier] ?? 9) - (rank[b.tier] ?? 9));
 }
 
+const ACTION_PRIORITY = ["代言", "联名", "新品", "campaign", "出海", "门店", "其他"];
+
+function brandHitsExclusive(brand, exclusives) {
+  const text = String(brand || "").trim().toLowerCase();
+  if (!text) return false;
+  return (exclusives || []).some((word) => {
+    const needle = String(word || "").trim().toLowerCase();
+    return Boolean(needle) && text.includes(needle);
+  });
+}
+
+function pickAutoCandidateIds(items, exclusives = [], cooperated = []) {
+  const coopKeys = new Set((cooperated || []).map((brand) => String(brand || "").trim().toLowerCase()));
+  const ranked = [];
+  const seen = new Set();
+  for (const item of items || []) {
+    const brand = String(item.brand || "").trim();
+    if (!brand) continue;
+    const key = brand.toLowerCase();
+    if (seen.has(key) || coopKeys.has(key) || brandHitsExclusive(brand, exclusives)) continue;
+    seen.add(key);
+    const actionRank = ACTION_PRIORITY.indexOf(item.actionType);
+    ranked.push({
+      key,
+      rank: actionRank === -1 ? ACTION_PRIORITY.length : actionRank,
+      dated: item.publishedAt ? 0 : 1,
+    });
+  }
+  ranked.sort((a, b) => a.rank - b.rank || a.dated - b.dated);
+  const chosenKeys = new Set(ranked.slice(0, 8).map((entry) => entry.key));
+  return new Set(
+    (items || [])
+      .filter((item) => item.brand && chosenKeys.has(String(item.brand).trim().toLowerCase()))
+      .map((item) => item.id)
+  );
+}
+
+function buildCandidatesFrom(items, selectedIds, manualBrands = []) {
+  const byBrand = new Map();
+  for (const item of items || []) {
+    if (!selectedIds.has(item.id) || !item.brand) continue;
+    if (!byBrand.has(item.brand)) byBrand.set(item.brand, { brand: item.brand, evidence: [] });
+    const entry = byBrand.get(item.brand);
+    if (entry.evidence.length < 6) {
+      entry.evidence.push({
+        title: item.title,
+        url: item.url,
+        sourceName: item.sourceName,
+        publishedAt: item.publishedAt,
+      });
+    }
+  }
+  for (const brand of manualBrands) {
+    if (byBrand.has(brand)) continue;
+    const needle = brand.toLowerCase();
+    const evidence = (items || [])
+      .filter((item) => item.title.toLowerCase().includes(needle))
+      .slice(0, 6)
+      .map((item) => ({
+        title: item.title,
+        url: item.url,
+        sourceName: item.sourceName,
+        publishedAt: item.publishedAt,
+      }));
+    byBrand.set(brand, { brand, evidence });
+  }
+  return [...byBrand.values()];
+}
+
 function buildReportText({ profile, results, assessedAt, scan }) {
   const lines = ["赞助线索报告"];
   lines.push(`项目：${profile.name}${profileMeta(profile) ? `（${profileMeta(profile)}）` : ""}`);
@@ -558,7 +627,7 @@ export default function App() {
       return next;
     });
 
-  const runScan = async () => {
+  const runScan = async (options = {}) => {
     if (scan.status === "loading") return;
     const request = createRequest();
     scanReq.current = request;
@@ -566,7 +635,19 @@ export default function App() {
     try {
       const data = await apiPost("/api/discover-brands", {}, request.signal);
       setScan({ status: "done", data });
-      setSelected(new Set());
+      const exclusives = options.exclusives || profile.exclusives;
+      const coopBrands = options.cooperated || cooperated;
+      const manualList = Array.isArray(options.manualBrandsOverride) ? options.manualBrandsOverride : manualBrands;
+      const autoIds = pickAutoCandidateIds(data.items || [], exclusives, coopBrands);
+      setSelected(autoIds);
+      const autoCandidates = buildCandidatesFrom(data.items || [], autoIds, manualList);
+      if (autoCandidates.length > 0) {
+        runAssess({
+          candidates: autoCandidates,
+          scanData: data,
+          profileOverride: options.profileOverride,
+        });
+      }
     } catch (error) {
       if (error.code === "cancelled") {
         setScan(request.timedOut() ? { status: "error", error: ERROR_HINTS.timeout } : { status: "idle" });
@@ -608,63 +689,48 @@ export default function App() {
 
   const startFind = () => {
     if (!profile.name.trim()) return;
+    if (scan.status === "done" && items.length > 0) {
+      setStep("find");
+      const reuseSelection = selected.size > 0 ? selected : pickAutoCandidateIds(items, profile.exclusives, cooperated);
+      if (selected.size === 0) setSelected(reuseSelection);
+      const autoCandidates = buildCandidatesFrom(items, reuseSelection, manualBrands);
+      if (autoCandidates.length > 0) runAssess({ candidates: autoCandidates, scanData: scan.data });
+      return;
+    }
     setStep("find");
     runScan();
   };
 
   const useSample = () => {
-    setProfile({ ...SAMPLE_PROFILE, exclusives: [...SAMPLE_PROFILE.exclusives] });
+    const sample = { ...SAMPLE_PROFILE, exclusives: [...SAMPLE_PROFILE.exclusives] };
+    setProfile(sample);
     setManualBrands([]);
     setAssess({ status: "idle" });
     setStep("find");
-    runScan();
+    runScan({
+      exclusives: sample.exclusives,
+      profileOverride: sample,
+      manualBrandsOverride: [],
+    });
   };
 
-  const buildCandidates = () => {
-    const byBrand = new Map();
-    for (const brand of discoveredBrands) {
-      const evidence = selectedItems
-        .filter((item) => item.brand === brand)
-        .slice(0, 6)
-        .map((item) => ({
-          title: item.title,
-          url: item.url,
-          sourceName: item.sourceName,
-          publishedAt: item.publishedAt,
-        }));
-      byBrand.set(brand, { brand, evidence });
-    }
-    for (const brand of manualBrands) {
-      if (byBrand.has(brand)) continue;
-      const needle = brand.toLowerCase();
-      const evidence = items
-        .filter((item) => item.title.toLowerCase().includes(needle))
-        .slice(0, 6)
-        .map((item) => ({
-          title: item.title,
-          url: item.url,
-          sourceName: item.sourceName,
-          publishedAt: item.publishedAt,
-        }));
-      byBrand.set(brand, { brand, evidence });
-    }
-    return [...byBrand.values()];
-  };
+  const buildCandidates = () => buildCandidatesFrom(items, selected, manualBrands);
 
-  const runAssess = async () => {
+  const runAssess = async (options = {}) => {
     if (assess.status === "loading") return;
-    if (!profile.name.trim()) {
+    const activeProfile = options.profileOverride || profile;
+    if (!activeProfile.name.trim()) {
       setStep("profile");
-      setAssess({ status: "error", error: "先填项目名，再评估。" });
+      setAssess({ status: "error", error: "先填项目名，再找品牌方。" });
       return;
     }
-    const candidates = buildCandidates();
+    const candidates = options.candidates || buildCandidates();
     if (!candidates.length) {
-      setAssess({ status: "error", error: "先勾选品牌动作，或手动添加品牌名。" });
+      setAssess({ status: "error", error: "还没有可匹配的品牌方。先扫描，或手动添加品牌名。" });
       return;
     }
     if (candidates.length > 8) {
-      setAssess({ status: "error", error: "候选品牌最多 8 个，请减少勾选或手动品牌。" });
+      setAssess({ status: "error", error: "品牌方最多 8 个，请减少勾选或手动品牌。" });
       return;
     }
 
@@ -672,25 +738,25 @@ export default function App() {
     assessReq.current = request;
     setVerified(false);
     setAssess({ status: "loading" });
+    setStep("assess");
     try {
-      const data = await apiPost("/api/assess", { profile, candidates, cooperated }, request.signal);
-      const scanSnapshot =
-        scan.status === "done"
-          ? {
-              generatedAt: scan.data.generatedAt,
-              sourceStatus: scan.data.sourceStatus,
-              degraded: scan.data.degraded,
-              itemCount: (scan.data.items || []).length,
-            }
-          : null;
+      const data = await apiPost("/api/assess", { profile: activeProfile, candidates, cooperated }, request.signal);
+      const scanSource = options.scanData || (scan.status === "done" ? scan.data : null);
+      const scanSnapshot = scanSource
+        ? {
+            generatedAt: scanSource.generatedAt,
+            sourceStatus: scanSource.sourceStatus,
+            degraded: scanSource.degraded,
+            itemCount: (scanSource.items || []).length,
+          }
+        : null;
       setAssess({
         status: "done",
         data,
-        profileSnapshot: profile,
+        profileSnapshot: activeProfile,
         cooperatedSnapshot: cooperated,
         scanSnapshot,
       });
-      setStep("assess");
     } catch (error) {
       if (error.code === "cancelled") {
         setAssess(request.timedOut() ? { status: "error", error: ERROR_HINTS.timeout } : { status: "idle" });
@@ -797,7 +863,7 @@ export default function App() {
     },
     {
       key: "find",
-      label: "找品牌",
+      label: "找品牌方",
       hint:
         scan.status === "loading"
           ? "扫描中…"
@@ -807,13 +873,13 @@ export default function App() {
     },
     {
       key: "assess",
-      label: "评估结果",
+      label: "品牌方名单",
       hint:
         assess.status === "loading"
-          ? "评估中…"
+          ? "匹配中…"
           : assess.status === "done"
-          ? `已评估 ${results.length} 个`
-          : "看档位与话术",
+          ? `找到 ${results.length} 个`
+          : "看名单与话术",
     },
   ];
 
@@ -855,8 +921,8 @@ export default function App() {
         {step === "profile" && (
           <section aria-label="项目">
             <div className="hero">
-              <h1>输入你的项目，拿到能联系的品牌名单。</h1>
-              <p>扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，按判据分档，每条判断都附原文证据与开场话术。</p>
+              <h1>输入你的项目，直接找到能来赞助的品牌方。</h1>
+              <p>扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，自动筛出适合你项目的品牌方，附原文证据和开场话术。</p>
             </div>
             <form
               className="command"
@@ -875,10 +941,10 @@ export default function App() {
                   onChange={(event) => setField("name", event.target.value)}
                 />
                 <button type="submit" className="btn-primary" disabled={!profile.name.trim()}>
-                  开始找品牌
+                  找品牌方
                 </button>
               </div>
-              <p className="command-hint">你会得到：品牌名单 · 档位判断 · 原文证据 · 开场话术 · 可转发报告</p>
+              <p className="command-hint">你会得到：品牌方名单 · 优先联系建议 · 原文证据 · 开场话术 · 可转发报告</p>
 
               <details
                 className="command-more"
@@ -936,12 +1002,12 @@ export default function App() {
         {step === "find" && (
           <section className="panel" aria-label="找品牌">
             <div className="panel-head">
-              <h2>找品牌</h2>
+              <h2>找品牌方</h2>
               {scanData && (
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
-                  onClick={runScan}
+                  onClick={() => runScan()}
                   disabled={scan.status === "loading"}
                 >
                   重新扫描
@@ -949,7 +1015,7 @@ export default function App() {
               )}
             </div>
             <p className="panel-desc">
-              扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，勾选想评估的品牌；扫不到也可以手动添加。
+              从最近的品牌动作里自动挑出候选品牌方；可以增减勾选，再生成品牌方名单。扫不到也可以手动添加。
             </p>
 
             {scan.status === "error" && <p className="err">{scan.error}</p>}
@@ -1015,7 +1081,7 @@ export default function App() {
 
                 {scanData.items.length > 0 && !["model", "partial"].includes(scanData.reviewSource) && (
                   <div className="notice notice-info">
-                    品牌整理未完成（{scanData.reviewSource === "none" ? "未配置模型" : "模型不可用"}）。下面只能看原始标题，无法勾选评估。
+                    品牌整理未完成（{scanData.reviewSource === "none" ? "未配置模型" : "模型不可用"}）。下面只能看原始标题，无法勾选品牌方。
                   </div>
                 )}
 
@@ -1105,10 +1171,10 @@ export default function App() {
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={runAssess}
+                  onClick={() => runAssess()}
                   disabled={assess.status === "loading"}
                 >
-                  {assess.status === "loading" ? "评估中…" : `评估所选（${candidateBrands.length}）`}
+                  {assess.status === "loading" ? "生成中…" : `生成品牌方名单（${candidateBrands.length}）`}
                 </button>
               </div>
             </div>
@@ -1116,9 +1182,9 @@ export default function App() {
         )}
 
         {step === "assess" && (
-          <section className="panel" aria-label="评估结果">
+          <section className="panel" aria-label="品牌方名单">
             <div className="panel-head">
-              <h2>评估结果</h2>
+              <h2>品牌方名单</h2>
               {assess.status === "done" && (
                 <span className="panel-note">数据时点：{formatUtc8(assess.data.assessedAt)}</span>
               )}
@@ -1126,16 +1192,16 @@ export default function App() {
 
             {assess.status === "idle" && (
               <div className="empty">
-                <p>还没有评估结果。</p>
+                <p>还没有品牌方名单。</p>
                 <button type="button" className="btn-primary" onClick={() => setStep("find")}>
-                  去挑选品牌
+                  去挑选品牌方
                 </button>
               </div>
             )}
 
             {assess.status === "loading" && (
               <div className="empty">
-                <p>正在评估所选品牌…</p>
+                <p>正在为你的项目匹配品牌方…</p>
                 <button type="button" className="btn-secondary" onClick={cancelAssess}>
                   取消
                 </button>
@@ -1146,11 +1212,11 @@ export default function App() {
               <div className="empty">
                 <p className="err">{assess.error}</p>
                 <div className="actions-right">
-                  <button type="button" className="btn-primary" onClick={runAssess}>
-                    重新评估
+                  <button type="button" className="btn-primary" onClick={() => runAssess()}>
+                    重新生成名单
                   </button>
                   <button type="button" className="btn-ghost" onClick={() => setStep("find")}>
-                    返回找品牌
+                    返回找品牌方
                   </button>
                 </div>
               </div>
@@ -1168,7 +1234,7 @@ export default function App() {
 
                 {staleCooperation && (
                   <div className="notice notice-info">
-                    已取消部分品牌的「已合作」标记；这些品牌需重新评估后才会恢复原判断。
+                    已取消部分品牌的「已合作」标记；这些品牌需重新生成名单后才会恢复原判断。
                   </div>
                 )}
 
@@ -1230,7 +1296,7 @@ export default function App() {
 
                 <div className="panel-actions">
                   <button type="button" className="btn-ghost" onClick={() => setStep("find")}>
-                    ← 返回调整选择
+                    ← 换一批品牌方
                   </button>
                 </div>
               </>
