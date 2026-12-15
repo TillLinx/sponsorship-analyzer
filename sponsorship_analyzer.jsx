@@ -1,9 +1,18 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const ACCESS_KEY = "sponsorship-analyzer:access-code";
 const RECENT_KEY = "sponsorship-analyzer:recent-brands";
+const OUTCOME_KEY = "sponsorship-analyzer:outcomes";
 const SUGGESTED_BRANDS = ["瑞幸", "霸王茶姬", "喜茶", "蕉下"];
 const DATA_SOURCES = ["数英", "广告门", "SocialBeta", "梅花网"];
+
+const OUTCOME_OPTIONS = [
+  ["contacted", "已联系"],
+  ["replied", "已回复"],
+  ["sponsored", "已合作"],
+  ["passed", "暂不联系"],
+];
+const OUTCOME_LABELS = Object.fromEntries(OUTCOME_OPTIONS);
 
 const OUTREACH_ITEMS = [
   ["wechat", "微信开场白"],
@@ -32,26 +41,6 @@ const REVIEW_SOURCE_HINT = {
   none: "品牌整理没有执行，候选品牌名单可能不完整。",
 };
 
-const RADAR_TICKS = Array.from({ length: 36 }, (_, index) => {
-  const angle = (index / 36) * Math.PI * 2;
-  const inner = index % 3 === 0 ? 183 : 187;
-  return {
-    x1: 220 + inner * Math.cos(angle),
-    y1: 220 + inner * Math.sin(angle),
-    x2: 220 + 190 * Math.cos(angle),
-    y2: 220 + 190 * Math.sin(angle),
-    major: index % 3 === 0,
-  };
-});
-
-const RADAR_BLIPS = [
-  { name: "瑞幸", cx: 322, cy: 132, tx: 336, ty: 137, anchor: "start", delay: "0s" },
-  { name: "星巴克", cx: 124, cy: 170, tx: 110, ty: 175, anchor: "end", delay: "0.6s" },
-  { name: "小米", cx: 150, cy: 318, tx: 136, ty: 323, anchor: "end", delay: "1.2s" },
-  { name: "Miu Miu", cx: 320, cy: 304, tx: 334, ty: 309, anchor: "start", delay: "1.8s" },
-  { name: "霸王茶姬", cx: 222, cy: 72, tx: 222, ty: 48, anchor: "middle", delay: "2.4s" },
-];
-
 function readStorage(key, fallback) {
   try {
     const raw = window.localStorage.getItem(key);
@@ -73,6 +62,11 @@ function writeStorage(key, value) {
 function loadRecentBrands() {
   const raw = readStorage(RECENT_KEY, []);
   return Array.isArray(raw) ? raw.map(String).filter(Boolean).slice(0, 6) : [];
+}
+
+function loadOutcomes() {
+  const raw = readStorage(OUTCOME_KEY, {});
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 }
 
 function createRequest(timeoutMs = 58000) {
@@ -140,103 +134,72 @@ function safeHref(url) {
 
 function SearchIcon() {
   return (
-    <svg className="search-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
-      <path d="M20 20l-4.2-4.2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <svg className="search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M20 20l-4.2-4.2" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
 
-function BrandRadar() {
+function ScoreScale({ value, tone }) {
   return (
-    <svg viewBox="0 0 440 440" aria-hidden="true">
-      <defs>
-        <radialGradient id="radar-sweep-grad" cx="220" cy="220" r="205" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#5EEAD4" stopOpacity="0.5" />
-          <stop offset="0.55" stopColor="#2DD4BF" stopOpacity="0.14" />
-          <stop offset="1" stopColor="#2DD4BF" stopOpacity="0" />
-        </radialGradient>
-        <filter id="radar-glow" x="-80%" y="-80%" width="260%" height="260%">
-          <feGaussianBlur stdDeviation="4" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
-
-      <circle cx="220" cy="220" r="190" className="radar-ring radar-ring-outer" />
-      <circle cx="220" cy="220" r="150" className="radar-ring" />
-      <circle cx="220" cy="220" r="105" className="radar-ring" />
-      <circle cx="220" cy="220" r="60" className="radar-ring" />
-      <line x1="30" y1="220" x2="410" y2="220" className="radar-axis" />
-      <line x1="220" y1="30" x2="220" y2="410" className="radar-axis" />
-
-      {RADAR_TICKS.map((tick, index) => (
-        <line
-          key={index}
-          x1={tick.x1}
-          y1={tick.y1}
-          x2={tick.x2}
-          y2={tick.y2}
-          className={tick.major ? "radar-tick radar-tick-major" : "radar-tick"}
-        />
-      ))}
-
-      <g className="radar-sweep">
-        <path d="M220 220 L410 220 A190 190 0 0 1 381 321 Z" fill="url(#radar-sweep-grad)" />
-        <line x1="220" y1="220" x2="410" y2="220" stroke="#5EEAD4" strokeWidth="2" strokeLinecap="round" />
-      </g>
-
-      {RADAR_BLIPS.map((blip) => (
-        <g key={blip.name}>
-          <circle cx={blip.cx} cy={blip.cy} r="10" className="radar-pulse" style={{ animationDelay: blip.delay }} />
-          <circle cx={blip.cx} cy={blip.cy} r="5" fill="#5EEAD4" filter="url(#radar-glow)" />
-          <text
-            x={blip.tx}
-            y={blip.ty}
-            textAnchor={blip.anchor}
-            className="radar-blip-label"
-          >
-            {blip.name}
-          </text>
-        </g>
-      ))}
-
-      <circle cx="220" cy="220" r="22" className="radar-center-ring" />
-      <circle cx="220" cy="220" r="6" className="radar-center-core" filter="url(#radar-glow)" />
-    </svg>
-  );
-}
-
-function ScoreRing({ score, tone }) {
-  const value = Math.max(1, Math.min(10, Number(score) || 1));
-  const radius = 54;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - value / 10);
-  return (
-    <div className={`score-ring ${tone}`}>
-      <svg viewBox="0 0 132 132" role="img" aria-label={`赞助意愿 ${value} / 10`}>
-        <circle cx="66" cy="66" r={radius} className="ring-track" />
-        <circle
-          cx="66"
-          cy="66"
-          r={radius}
-          className="ring-progress"
-          transform="rotate(-90 66 66)"
-          style={{ strokeDasharray: circumference, strokeDashoffset: offset, "--ring-circ": circumference, "--ring-offset": offset }}
-        />
-      </svg>
-      <div className="ring-center">
-        <span className="ring-value">{value}</span>
-        <span className="ring-unit">/ 10</span>
+    <div className="scale">
+      <div className="scale-track" aria-hidden="true">
+        {Array.from({ length: 10 }, (_, index) => (
+          <span
+            key={index}
+            className={index < value ? `scale-seg is-on ${tone}` : "scale-seg"}
+            style={{ animationDelay: `${index * 30}ms` }}
+          />
+        ))}
+      </div>
+      <div className="scale-bands" aria-hidden="true">
+        <span className="band-low">低 1–3</span>
+        <span className="band-mid">中 4–6</span>
+        <span className="band-high">高 7–10</span>
       </div>
     </div>
   );
 }
 
-function SourceStatusList({ sourceStatus, webSearch = false }) {
+function Verdict({ result, checkedAt, tone }) {
+  const insufficient = result.desireLevel === "不足";
+  const numeric = Number(result.desireScore);
+  const hasScore = !insufficient && Number.isFinite(numeric);
+  const value = hasScore ? Math.max(1, Math.min(10, Math.round(numeric))) : 0;
+  return (
+    <section className="verdict">
+      <div className="verdict-top">
+        <span className="eyebrow">赞助意愿</span>
+        <span className="meta-time">数据时点：{formatUtc8(checkedAt)}</span>
+      </div>
+      <div className="verdict-main">
+        <div className="verdict-text">
+          <h2>{result.brand}</h2>
+          <p>{result.scoreLabel}</p>
+        </div>
+        <div className="verdict-score">
+          <p className="score" role="img" aria-label={hasScore ? `赞助意愿 ${value} / 10` : "证据不足，未评分"}>
+            <span className={hasScore ? `score-value ${tone}` : "score-value"}>{hasScore ? value : "—"}</span>
+            <span className="score-unit">{hasScore ? "/ 10" : "未出分"}</span>
+          </p>
+          <div className="verdict-tags">
+            <span className={`tier-pill ${tone}`}>{insufficient ? "证据不足" : `${result.desireLevel}意愿`}</span>
+            <span className="evidence-chip">证据{result.evidenceLevel || "未评估"}</span>
+          </div>
+          {hasScore && <ScoreScale value={value} tone={tone} />}
+        </div>
+      </div>
+      <p className="verdict-note">
+        评分由公开营销动作推断，是赞助意愿的代理信号，不代表品牌已确认赞助预算；证据不足时不出分。
+      </p>
+    </section>
+  );
+}
+
+function SourceStatusList({ sourceStatus, webSearch = null }) {
   const list = Array.isArray(sourceStatus) ? sourceStatus : [];
+  const search = webSearch && typeof webSearch === "object" ? webSearch : null;
   return (
     <ul className="source-status">
       {list.map((source) => (
@@ -246,11 +209,11 @@ function SourceStatusList({ sourceStatus, webSearch = false }) {
           <span className="meta">{source.ok ? `${source.itemCount} 条` : source.error || "不可用"}</span>
         </li>
       ))}
-      {webSearch && (
+      {search?.requested && (
         <li>
-          <span className="dot dot-ok" aria-hidden="true" />
+          <span className="dot dot-neutral" aria-hidden="true" />
           <span>联网搜索</span>
-          <span className="meta">近 90 天</span>
+          <span className="meta">已请求 · 近 {search.evaluateDays || 90} 天</span>
         </li>
       )}
     </ul>
@@ -264,13 +227,16 @@ function SignalList({ signals }) {
   return (
     <ul className="signal-list">
       {signals.map((signal, index) => (
-        <li className="signal-item" key={index}>
-          <span className="signal-tag">{signal.type}</span>
+        <li className="signal-row" key={index}>
+          <div className="signal-head">
+            <span className="signal-date">{signal.date || "日期未知"}</span>
+            <span className="signal-type">{signal.type}</span>
+          </div>
           <div className="signal-body">
             <p className="signal-content">{signal.content}</p>
             <p className="signal-meta">
-              {signal.date && <span>{signal.date}</span>}
               {signal.source && <span>{signal.source}</span>}
+              <span className={signal.verified ? "verify is-ok" : "verify"}>{signal.verified ? "已核验" : "未核验"}</span>
               {signal.url && (
                 <a href={safeHref(signal.url)} target="_blank" rel="noreferrer">
                   来源 ↗
@@ -284,9 +250,28 @@ function SignalList({ signals }) {
   );
 }
 
+function FactsList({ result }) {
+  const rows = [
+    ["当前营销重点", result.brandStrategy],
+    ["目标人群", result.targetAudience],
+    ["时机窗口", result.timing],
+    ["风险与不确定", result.redFlags],
+  ];
+  return (
+    <dl className="facts">
+      {rows.map(([label, text]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function EvidenceList({ items }) {
   if (!items || items.length === 0) {
-    return <p className="side-note">媒体站内没有检索到相关条目。</p>;
+    return <p className="rail-note">媒体站内没有检索到相关条目。</p>;
   }
   return (
     <ul className="evidence-list">
@@ -305,112 +290,128 @@ function EvidenceList({ items }) {
   );
 }
 
-function BrandResult({ data, onCopy, copiedKey }) {
+function BrandResult({ data, onCopy, copiedKey, outcome, onOutcome }) {
   const result = data.result;
   const tone = LEVEL_TONE[result.desireLevel] || "tone-mut";
+  const outreachKey = (key) => `${result.brand}:${key}`;
+  const approachKey = `${result.brand}:approach`;
+  const allKey = `${result.brand}:all`;
+  const outreachText = result.outreach
+    ? OUTREACH_ITEMS.filter(([key]) => result.outreach[key])
+        .map(([key, label]) => `${label}：\n${result.outreach[key]}`)
+        .join("\n\n")
+    : "";
   return (
-    <div className="brand-layout">
-      <div className="stack">
-        <section className="card verdict-card">
-          <ScoreRing score={result.desireScore} tone={tone} />
-          <div className="verdict-info">
-            <span className="verdict-kicker">赞助意愿</span>
-            <h2>{result.brand}</h2>
-            <div className="verdict-line">
-              <span className={`tier-pill ${tone}`}>{result.desireLevel}意愿</span>
-              <p>{result.scoreLabel}</p>
-            </div>
-            <span className="meta-time">数据时点：{formatUtc8(data.checkedAt)}</span>
-          </div>
-        </section>
+    <>
+      {data.degraded && (
+        <div className="banner banner-danger">
+          站内检索来源全部不可用：本次判断只依赖联网搜索，证据较弱。
+        </div>
+      )}
+      <div className="brand-layout">
+        <div className="main-col">
+          <Verdict result={result} checkedAt={data.checkedAt} tone={tone} />
 
-        <section className="card">
-          <h3 className="card-title">近期动作与信号</h3>
-          <SignalList signals={result.signals} />
-        </section>
+          <section className="block">
+            <h3 className="block-title">近期动作与信号</h3>
+            <SignalList signals={result.signals} />
+          </section>
 
-        <section className="card">
-          <h3 className="card-title">判断依据</h3>
-          <div className="facts-grid">
-            <div>
-              <h4>当前营销重点</h4>
-              <p>{result.brandStrategy}</p>
-            </div>
-            <div>
-              <h4>目标人群</h4>
-              <p>{result.targetAudience}</p>
-            </div>
-            <div>
-              <h4>时机窗口</h4>
-              <p>{result.timing}</p>
-            </div>
-            <div>
-              <h4>风险与不确定</h4>
-              <p>{result.redFlags}</p>
-            </div>
-          </div>
-        </section>
+          <section className="block">
+            <h3 className="block-title">判断依据</h3>
+            <FactsList result={result} />
+          </section>
 
-        <section className="approach-card">
-          <span className="approach-kicker">切入角度</span>
-          <p>{result.approach}</p>
-        </section>
-
-        {result.outreach && (
-          <section className="card">
-            <h3 className="card-title">开场话术</h3>
-            <div className="outreach-list">
-              {OUTREACH_ITEMS.filter(([key]) => result.outreach[key]).map(([key, label]) => (
-                <div className="outreach-row" key={key}>
-                  <div className="outreach-head">
-                    <h4>{label}</h4>
-                    <button
-                      type="button"
-                      className="copy-btn"
-                      onClick={() => onCopy(result.outreach[key], `${result.brand}:${key}`)}
-                    >
-                      {copiedKey === `${result.brand}:${key}` ? "已复制" : "复制"}
-                    </button>
-                  </div>
-                  <p>{result.outreach[key]}</p>
-                </div>
-              ))}
+          <section className="block">
+            <div className="approach">
+              <div className="approach-head">
+                <h3 className="block-title">切入角度</h3>
+                <button
+                  type="button"
+                  className={`copy-btn ${copiedKey === approachKey ? "is-copied" : ""}`}
+                  onClick={() => onCopy(result.approach, approachKey)}
+                >
+                  {copiedKey === approachKey ? "已复制" : "复制"}
+                </button>
+              </div>
+              <p>{result.approach}</p>
             </div>
           </section>
-        )}
+
+          {result.outreach && (
+            <section className="block">
+              <div className="block-head">
+                <h3 className="block-title">开场话术</h3>
+                <button
+                  type="button"
+                  className={`copy-btn ${copiedKey === allKey ? "is-copied" : ""}`}
+                  onClick={() => onCopy(outreachText, allKey)}
+                >
+                  {copiedKey === allKey ? "已复制全部" : "复制全部"}
+                </button>
+              </div>
+              <div className="outreach-list">
+                {OUTREACH_ITEMS.filter(([key]) => result.outreach[key]).map(([key, label]) => (
+                  <div className="outreach-row" key={key}>
+                    <div className="outreach-head">
+                      <h4>{label}</h4>
+                      <button
+                        type="button"
+                        className={`copy-btn ${copiedKey === outreachKey(key) ? "is-copied" : ""}`}
+                        onClick={() => onCopy(result.outreach[key], outreachKey(key))}
+                      >
+                        {copiedKey === outreachKey(key) ? "已复制" : "复制"}
+                      </button>
+                    </div>
+                    <p>{result.outreach[key]}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        <aside className="rail">
+          <section className="rail-block">
+            <h3 className="rail-title">证据链</h3>
+            <SourceStatusList sourceStatus={data.sourceStatus} webSearch={data.webSearch} />
+            <h4 className="rail-subtitle">
+              媒体条目
+              <span>{Array.isArray(data.evidence) ? data.evidence.length : 0}</span>
+            </h4>
+            <EvidenceList items={data.evidence} />
+            <p className="rail-note">证据只来自公开检索；查不到不等于没有。</p>
+          </section>
+
+          <section className="rail-block">
+            <h3 className="rail-title">跟进记录</h3>
+            <p className="rail-note rail-note-top">只保存在本机浏览器，用来对照判断与结果。</p>
+            <div className="outcome-grid">
+              {OUTCOME_OPTIONS.map(([key, label]) => {
+                const active = outcome?.status === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={active}
+                    className={`outcome-btn ${active ? "is-active" : ""}`}
+                    onClick={() => onOutcome(active ? "" : key)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {outcome?.status && (
+              <p className="rail-note">
+                已记录：{OUTCOME_LABELS[outcome.status] || outcome.status} · {formatUtc8(outcome.at)}
+                {outcome.score ? ` · 当时评分 ${outcome.score}` : ""}
+              </p>
+            )}
+          </section>
+        </aside>
       </div>
-
-      <aside className="brand-side">
-        <section className="card side-card">
-          <h3 className="card-title">取证来源</h3>
-          <SourceStatusList sourceStatus={data.sourceStatus} webSearch={data.webSearch} />
-          <p className="side-note">证据只来自公开检索；查不到不等于没有。</p>
-        </section>
-
-        <section className="card side-card">
-          <h3 className="card-title">媒体条目</h3>
-          <EvidenceList items={data.evidence} />
-        </section>
-
-        <section className="card side-card">
-          <h3 className="card-title">怎么读评分</h3>
-          <dl className="scale-legend">
-            <div>
-              <dt className="tone-ok">7–10</dt>
-              <dd>高意愿：近期投放、联名、代言活跃</dd>
-            </div>
-            <div>
-              <dt className="tone-warn">4–6</dt>
-              <dd>中意愿：有零散营销动作</dd>
-            </div>
-            <div>
-              <dt className="tone-mut">1–3</dt>
-              <dd>低意愿：未见近期营销动作</dd>
-            </div>
-          </dl>
-        </section>
-      </aside>
-    </div>
+    </>
   );
 }
 
@@ -443,22 +444,24 @@ function TierBar({ results }) {
   );
 }
 
-function PotentialBrandCard({ item, onCheckBrand }) {
+function PotentialBrandRow({ item, onCheckBrand, outcome = null, index = 0 }) {
   const tone = POTENTIAL_TONE[item.tier] || "tone-mut";
-  const initial = Array.from(String(item.brand || "").trim())[0] || "?";
   return (
-    <article className={`lead-card ${tone}`}>
+    <article className={`lead-row ${tone}`} style={{ animationDelay: `${Math.min(index, 6) * 30}ms` }}>
       <div className="lead-head">
         <div className="lead-id">
-          <span className={`lead-mark ${tone}`} aria-hidden="true">
-            {initial}
-          </span>
-          <div>
-            <h3>{item.brand}</h3>
-            {item.category && <span className="lead-cat">{item.category}</span>}
-          </div>
+          <h3>{item.brand}</h3>
+          {item.category && <span className="lead-cat">{item.category}</span>}
         </div>
-        <span className={`tier-pill ${tone}`}>{item.tier}</span>
+        <div className="lead-tags">
+          {outcome?.status && (
+            <span className="outcome-chip">已记录 · {OUTCOME_LABELS[outcome.status] || outcome.status}</span>
+          )}
+          <span className={`tier-pill ${tone}`}>{item.tier}</span>
+          <button type="button" className="btn-text lead-cta" onClick={() => onCheckBrand(item.brand)}>
+            查它的赞助意愿 →
+          </button>
+        </div>
       </div>
       {item.whyNow && <p className="lead-why">{item.whyNow}</p>}
       {item.angle && (
@@ -483,21 +486,17 @@ function PotentialBrandCard({ item, onCheckBrand }) {
           ))}
         </ul>
       )}
-      <div className="lead-foot">
-        <button type="button" className="btn-primary btn-sm" onClick={() => onCheckBrand(item.brand)}>
-          查它的赞助意愿 →
-        </button>
-      </div>
     </article>
   );
 }
 
-function PotentialResult({ data, onCheckBrand }) {
+function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
   const results = data.results || [];
   const main = results.filter((item) => item.tier !== "暂缓");
   const paused = results.filter((item) => item.tier === "暂缓");
+  const outcomeFor = (brand) => outcomes[String(brand || "").trim().toLowerCase()] || null;
   return (
-    <div className="potential-result">
+    <div className="potential">
       {data.degraded && (
         <div className="banner banner-danger">来源异常：四个来源都没有解析到条目。这不代表没有机会，请稍后重试。</div>
       )}
@@ -508,7 +507,7 @@ function PotentialResult({ data, onCheckBrand }) {
         <div className="banner banner-info">模型分析暂时不可用，下面先列出候选品牌的近期动作。</div>
       )}
 
-      <section className="card summary-card">
+      <section className="summary">
         <div className="summary-stats">
           <div>
             <span className="stat-num">{data.itemCount}</span>
@@ -529,16 +528,23 @@ function PotentialResult({ data, onCheckBrand }) {
         </div>
       </section>
 
-      <div className="source-row-card">
+      <div className="source-line">
+        <span className="source-line-label">来源</span>
         <SourceStatusList sourceStatus={data.sourceStatus} />
       </div>
 
-      {main.length === 0 && <div className="card empty-card">这次没有筛出优先联系或观察的品牌。</div>}
+      {main.length === 0 && <p className="empty-line empty-block">这次没有筛出优先联系或观察的品牌。</p>}
 
       {main.length > 0 && (
         <div className="lead-list">
-          {main.map((item) => (
-            <PotentialBrandCard key={item.brand} item={item} onCheckBrand={onCheckBrand} />
+          {main.map((item, index) => (
+            <PotentialBrandRow
+              key={item.brand}
+              item={item}
+              onCheckBrand={onCheckBrand}
+              outcome={outcomeFor(item.brand)}
+              index={index}
+            />
           ))}
         </div>
       )}
@@ -547,8 +553,14 @@ function PotentialResult({ data, onCheckBrand }) {
         <details className="paused-group">
           <summary>另有 {paused.length} 个暂缓（非品牌方或信号不足）</summary>
           <div className="lead-list">
-            {paused.map((item) => (
-              <PotentialBrandCard key={item.brand} item={item} onCheckBrand={onCheckBrand} />
+            {paused.map((item, index) => (
+              <PotentialBrandRow
+                key={item.brand}
+                item={item}
+                onCheckBrand={onCheckBrand}
+                outcome={outcomeFor(item.brand)}
+                index={index}
+              />
             ))}
           </div>
         </details>
@@ -560,16 +572,19 @@ function PotentialResult({ data, onCheckBrand }) {
 function BrandSkeleton() {
   return (
     <div className="brand-layout">
-      <div className="stack">
-        <div className="card skeleton-card">
-          <div className="sk sk-ring" />
+      <div className="main-col">
+        <div className="sk-verdict">
           <div className="sk-lines">
             <div className="sk sk-line w30" />
             <div className="sk sk-line w50 sk-tall" />
             <div className="sk sk-line w70" />
           </div>
+          <div className="sk-lines sk-right">
+            <div className="sk sk-score" />
+            <div className="sk sk-line w100" />
+          </div>
         </div>
-        <div className="card">
+        <div className="block">
           <div className="sk-lines">
             <div className="sk sk-line w30" />
             <div className="sk sk-line w100" />
@@ -577,29 +592,24 @@ function BrandSkeleton() {
             <div className="sk sk-line w70" />
           </div>
         </div>
-        <div className="card">
-          <div className="sk sk-grid">
-            <div className="sk sk-block" />
-            <div className="sk sk-block" />
-            <div className="sk sk-block" />
-            <div className="sk sk-block" />
-          </div>
-        </div>
-      </div>
-      <div className="brand-side">
-        <div className="card skeleton-card">
+        <div className="block">
           <div className="sk-lines">
-            <div className="sk sk-line w50" />
-            <div className="sk sk-line w100" />
-            <div className="sk sk-line w90" />
-          </div>
-        </div>
-        <div className="card skeleton-card">
-          <div className="sk-lines">
-            <div className="sk sk-line w50" />
+            <div className="sk sk-line w30" />
             <div className="sk sk-line w100" />
             <div className="sk sk-line w80" />
           </div>
+        </div>
+      </div>
+      <div className="rail">
+        <div className="sk-lines">
+          <div className="sk sk-line w50" />
+          <div className="sk sk-line w100" />
+          <div className="sk sk-line w90" />
+        </div>
+        <div className="sk-lines">
+          <div className="sk sk-line w50" />
+          <div className="sk sk-line w100" />
+          <div className="sk sk-line w80" />
         </div>
       </div>
     </div>
@@ -608,7 +618,7 @@ function BrandSkeleton() {
 
 function ErrorState({ message, onRetry, retryLabel = "重新查询" }) {
   return (
-    <section className="card state-card">
+    <section className="state-block">
       <h2>没有成功</h2>
       <p>{message}</p>
       <button type="button" className="btn-primary" onClick={onRetry}>
@@ -651,17 +661,23 @@ function AccessModal({ value, onChange, onSubmit, error }) {
 function PotentialScanning({ onCancel }) {
   return (
     <section className="scan-view">
-      <div className="scan-radar" aria-hidden="true">
-        <BrandRadar />
+      <div className="scan-progress" aria-hidden="true">
+        <span />
       </div>
+      <span className="eyebrow">找潜在品牌</span>
       <h2>正在扫描四个营销媒体</h2>
-      <p>抓取最近品牌动作 → 整理品牌 → 分析哪些是潜在赞助品牌。约 30 秒。</p>
+      <ol className="scan-steps">
+        <li>抓取品牌动作</li>
+        <li>整理品牌</li>
+        <li>分析潜在品牌</li>
+      </ol>
+      <p className="scan-note">预计约 30 秒，结果返回前可以取消。</p>
       <div className="scan-sources">
         {DATA_SOURCES.map((source) => (
           <span key={source}>{source}</span>
         ))}
       </div>
-      <button type="button" className="scan-cancel" onClick={onCancel}>
+      <button type="button" className="btn-secondary btn-sm" onClick={onCancel}>
         取消扫描
       </button>
     </section>
@@ -675,6 +691,7 @@ export default function App() {
   const [accessInput, setAccessInput] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
   const [recentBrands, setRecentBrands] = useState(loadRecentBrands);
+  const [outcomes, setOutcomes] = useState(loadOutcomes);
   const [brandInput, setBrandInput] = useState("");
   const [brandResult, setBrandResult] = useState({ status: "idle" });
   const [potential, setPotential] = useState({ status: "idle" });
@@ -682,6 +699,28 @@ export default function App() {
   const authAttempted = useRef(false);
   const brandReq = useRef(null);
   const potentialReq = useRef(null);
+  const homeSearchRef = useRef(null);
+  const brandSearchRef = useRef(null);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || target?.isContentEditable) return;
+      const input = view === "brand" ? brandSearchRef.current : view === "home" ? homeSearchRef.current : null;
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [view]);
 
   const checkBrand = async (rawBrand) => {
     const brand = String(rawBrand ?? brandInput).trim().slice(0, 40);
@@ -781,6 +820,27 @@ export default function App() {
     }
   };
 
+  const recordOutcome = (brand, status, result) => {
+    const name = String(brand || "").trim();
+    const key = name.toLowerCase();
+    if (!key) return;
+    setOutcomes((current) => {
+      const next = { ...current };
+      if (!status) delete next[key];
+      else {
+        next[key] = {
+          brand: name,
+          status,
+          at: new Date().toISOString(),
+          score: result?.desireScore ?? null,
+          level: result?.desireLevel || "",
+        };
+      }
+      writeStorage(OUTCOME_KEY, next);
+      return next;
+    });
+  };
+
   const submitAccess = () => {
     const code = accessInput.trim();
     if (!code) return;
@@ -806,6 +866,7 @@ export default function App() {
   };
 
   const recentToShow = recentBrands.filter((brand) => !SUGGESTED_BRANDS.includes(brand));
+  const outcomeList = Object.values(outcomes || {});
 
   const modal = needAccess ? (
     <AccessModal
@@ -819,23 +880,26 @@ export default function App() {
   if (view === "home") {
     return (
       <>
-        <div className="home">
-          <header className="container hero-top">
-            <button type="button" className="home-brand" onClick={goHome}>
-              <img src="/logo.svg" alt="" />
-              <span>赞助情报分析</span>
-            </button>
-            <span className="invite-pill">内部邀请试用</span>
+        <div className="shell">
+          <header className="topbar">
+            <div className="container topbar-inner">
+              <button type="button" className="brand-button" onClick={goHome}>
+                <img src="/logo-light.svg" alt="" />
+                <span>赞助情报分析</span>
+              </button>
+              <span className="topbar-note">内部邀请试用</span>
+            </div>
           </header>
 
-          <main className="container hero-main">
-            <div className="hero-copy">
+          <main className="container home-main">
+            <section className="home-query">
+              <span className="eyebrow">品牌赞助意愿查询</span>
               <h1>
                 这个品牌，
                 <br />
-                <span className="hl">现在想不想花钱赞助？</span>
+                <span className="h1-line">现在想不想花钱赞助？</span>
               </h1>
-              <p className="hero-sub">输入品牌名，联网检索最近 90 天的公开动作，判断它的赞助意愿，给出切入角度和开场话术。</p>
+              <p className="home-sub">输入品牌名，联网检索最近 90 天的公开动作，从公开营销活跃度推断它的赞助意愿，给出切入角度和开场话术。</p>
               <form
                 className="hero-search"
                 onSubmit={(event) => {
@@ -845,13 +909,15 @@ export default function App() {
               >
                 <SearchIcon />
                 <input
+                  ref={homeSearchRef}
                   value={brandInput}
                   onChange={(event) => setBrandInput(event.target.value)}
                   placeholder="输入品牌名，例如：瑞幸"
                   maxLength={40}
                   aria-label="品牌名"
                 />
-                <button type="submit" className="hero-cta" disabled={!brandInput.trim()}>
+                <kbd className="search-kbd" aria-hidden="true">/</kbd>
+                <button type="submit" className="btn-primary hero-cta" disabled={!brandInput.trim()}>
                   查赞助意愿
                 </button>
               </form>
@@ -864,7 +930,7 @@ export default function App() {
                 ))}
                 {recentToShow.length > 0 && (
                   <>
-                    <span className="tries-label">最近</span>
+                    <span className="tries-label tries-gap">最近</span>
                     {recentToShow.map((brand) => (
                       <button key={`recent-${brand}`} type="button" className="try-chip" onClick={() => checkBrand(brand)}>
                         {brand}
@@ -879,25 +945,71 @@ export default function App() {
                 </button>
               )}
 
-              <div className="ai-entry">
-                <button type="button" className="ai-btn" onClick={openPotential}>
-                  {potential.status === "done" ? "查看 AI 找品牌结果" : "AI 找潜在品牌"}
+              {outcomeList.length > 0 && (
+                <div className="hero-outcomes">
+                  <span className="outcome-label">跟进记录</span>
+                  {OUTCOME_OPTIONS.map(([key, label]) => {
+                    const count = outcomeList.filter((item) => item.status === key).length;
+                    if (!count) return null;
+                    return (
+                      <span key={key} className="hero-outcome">
+                        {label} <b>{count}</b>
+                      </span>
+                    );
+                  })}
+                  <span className="outcome-total">共 {outcomeList.length} 家</span>
+                </div>
+              )}
+
+              <div className="home-secondary">
+                <div className="secondary-copy">
+                  <span className="secondary-label">找潜在品牌</span>
+                  <p>扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，整理候选品牌，按 优先联系 / 观察 / 暂缓 分档。</p>
+                </div>
+                <button type="button" className="btn-secondary" onClick={openPotential}>
+                  {potential.status === "done" ? "查看上次扫描" : "开始扫描"}
                   <span aria-hidden="true">→</span>
                 </button>
-                <span className="ai-note">
-                  {potential.status === "done"
-                    ? "上次扫描结果还在，点开查看"
-                    : "附加功能 · 扫描四个营销媒体，自动找出潜在赞助品牌"}
-                </span>
               </div>
-            </div>
+            </section>
 
-            <div className="hero-radar">
-              <BrandRadar />
-            </div>
+            <aside className="home-aside">
+              <h2 className="aside-title">一次查询会得到</h2>
+              <dl className="aside-list">
+                <div>
+                  <dt>意愿评分</dt>
+                  <dd>1–10 分，由公开营销动作推断；证据不足时不出分</dd>
+                </div>
+                <div>
+                  <dt>近期信号</dt>
+                  <dd>具体动作、日期、来源与链接；站内条目已核验</dd>
+                </div>
+                <div>
+                  <dt>判断依据</dt>
+                  <dd>营销重点、目标人群、时机窗口与风险</dd>
+                </div>
+                <div>
+                  <dt>开场话术</dt>
+                  <dd>切入角度，以及微信、邮件、转介绍话术</dd>
+                </div>
+              </dl>
+              <h2 className="aside-title aside-title-gap">数据来源</h2>
+              <ul className="aside-sources">
+                <li>
+                  <span>查品牌</span>
+                  <b>SocialBeta · 数英 · 联网搜索</b>
+                </li>
+                <li>
+                  <span>找品牌</span>
+                  <b>数英 · 广告门 · SocialBeta · 梅花网</b>
+                </li>
+              </ul>
+            </aside>
           </main>
 
-          <footer className="home-foot">事实来自营销媒体与公开检索 · 模型只做整理与判断，不补造事实 · 查不到不等于没有</footer>
+          <footer className="foot">
+            <div className="container">事实来自营销媒体与公开检索 · 模型只做整理与判断，不补造事实 · 查不到不等于没有</div>
+          </footer>
         </div>
         {modal}
       </>
@@ -911,24 +1023,17 @@ export default function App() {
 
   return (
     <>
-      <div className="workspace">
-        <header className="wb-header">
-          <div className="wb-header-top">
-            <div className="container wb-header-top-inner">
-              <button type="button" className="wb-brand" onClick={goHome} title="返回首页">
-                <img src="/logo.svg" alt="" />
-                <span>赞助情报分析</span>
-              </button>
-              <span className="wb-context">{view === "potential" ? "AI 找潜在品牌" : "查品牌"}</span>
-              <button type="button" className="wb-home" onClick={goHome}>
-                ← 返回首页
-              </button>
-            </div>
-          </div>
-          <div className="container wb-header-bottom">
+      <div className="shell">
+        <header className="topbar">
+          <div className="container topbar-inner">
+            <button type="button" className="brand-button" onClick={goHome} title="返回首页">
+              <img src="/logo-light.svg" alt="" />
+              <span>赞助情报分析</span>
+            </button>
+            <span className="topbar-context">{view === "potential" ? "找潜在品牌" : "查品牌"}</span>
             {view === "brand" ? (
               <form
-                className="wb-search"
+                className="topbar-search"
                 onSubmit={(event) => {
                   event.preventDefault();
                   checkBrand();
@@ -936,6 +1041,7 @@ export default function App() {
               >
                 <SearchIcon />
                 <input
+                  ref={brandSearchRef}
                   value={brandInput}
                   onChange={(event) => setBrandInput(event.target.value)}
                   placeholder="输入品牌名，例如：瑞幸"
@@ -947,18 +1053,18 @@ export default function App() {
                 </button>
               </form>
             ) : (
-              <div className="wb-source-bar">
-                <span>数据源：{DATA_SOURCES.join(" · ")}</span>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={runPotential}
-                  disabled={isPotentialLoading}
-                >
-                  {isPotentialLoading ? "扫描中…" : "重新扫描"}
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn-secondary btn-sm topbar-rescan"
+                onClick={runPotential}
+                disabled={isPotentialLoading}
+              >
+                {isPotentialLoading ? "扫描中…" : "重新扫描"}
+              </button>
             )}
+            <button type="button" className="topbar-home" onClick={goHome}>
+              ← 返回首页
+            </button>
           </div>
         </header>
 
@@ -985,7 +1091,13 @@ export default function App() {
                 />
               )}
               {brandResult.status === "done" && (
-                <BrandResult data={brandResult.data} onCopy={copyText} copiedKey={copiedKey} />
+                <BrandResult
+                  data={brandResult.data}
+                  onCopy={copyText}
+                  copiedKey={copiedKey}
+                  outcome={outcomes[String(brandResult.brand || "").trim().toLowerCase()]}
+                  onOutcome={(status) => recordOutcome(brandResult.brand, status, brandResult.data.result)}
+                />
               )}
             </>
           )}
@@ -997,13 +1109,13 @@ export default function App() {
                 <ErrorState message={potential.error} onRetry={runPotential} retryLabel="重新扫描" />
               )}
               {potential.status === "done" && (
-                <PotentialResult data={potential.data} onCheckBrand={checkBrand} />
+                <PotentialResult data={potential.data} onCheckBrand={checkBrand} outcomes={outcomes} />
               )}
             </>
           )}
         </main>
 
-        <footer className="wb-foot">
+        <footer className="foot">
           <div className="container">事实来自营销媒体与公开检索 · 模型只做整理与判断，不补造事实 · 查不到不等于没有</div>
         </footer>
       </div>
