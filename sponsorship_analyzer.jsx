@@ -147,31 +147,6 @@ function SearchIcon() {
   );
 }
 
-function ModeTabs({ tab, onChange, dark = false }) {
-  return (
-    <div className={`mode-tabs${dark ? " mode-tabs-dark" : ""}`} role="tablist" aria-label="两条线">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === "brand"}
-        className={`mode-tab${tab === "brand" ? " is-active" : ""}`}
-        onClick={() => onChange("brand")}
-      >
-        查品牌
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === "potential"}
-        className={`mode-tab${tab === "potential" ? " is-active" : ""}`}
-        onClick={() => onChange("potential")}
-      >
-        找潜在品牌
-      </button>
-    </div>
-  );
-}
-
 function BrandRadar() {
   return (
     <svg viewBox="0 0 440 440" aria-hidden="true">
@@ -631,31 +606,6 @@ function BrandSkeleton() {
   );
 }
 
-function PotentialSkeleton() {
-  return (
-    <div className="potential-result">
-      <div className="card skeleton-card">
-        <div className="sk-lines">
-          <div className="sk sk-line w30" />
-          <div className="sk sk-line w60" />
-        </div>
-      </div>
-      <div className="lead-list">
-        {[0, 1, 2].map((item) => (
-          <div className="card skeleton-card" key={item}>
-            <div className="sk sk-mark" />
-            <div className="sk-lines">
-              <div className="sk sk-line w40 sk-tall" />
-              <div className="sk sk-line w100" />
-              <div className="sk sk-line w80" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function ErrorState({ message, onRetry, retryLabel = "重新查询" }) {
   return (
     <section className="card state-card">
@@ -698,10 +648,28 @@ function AccessModal({ value, onChange, onSubmit, error }) {
   );
 }
 
+function PotentialScanning({ onCancel }) {
+  return (
+    <section className="scan-view">
+      <div className="scan-radar" aria-hidden="true">
+        <BrandRadar />
+      </div>
+      <h2>正在扫描四个营销媒体</h2>
+      <p>抓取最近品牌动作 → 整理品牌 → 分析哪些是潜在赞助品牌。约 30 秒。</p>
+      <div className="scan-sources">
+        {DATA_SOURCES.map((source) => (
+          <span key={source}>{source}</span>
+        ))}
+      </div>
+      <button type="button" className="scan-cancel" onClick={onCancel}>
+        取消扫描
+      </button>
+    </section>
+  );
+}
+
 export default function App() {
-  const [tab, setTab] = useState("brand");
-  const [brandHome, setBrandHome] = useState(true);
-  const [potentialHome, setPotentialHome] = useState(true);
+  const [view, setView] = useState("home");
   const [needAccess, setNeedAccess] = useState(false);
   const [gateError, setGateError] = useState("");
   const [accessInput, setAccessInput] = useState("");
@@ -718,8 +686,7 @@ export default function App() {
   const checkBrand = async (rawBrand) => {
     const brand = String(rawBrand ?? brandInput).trim().slice(0, 40);
     if (!brand || brandResult.status === "loading") return;
-    setTab("brand");
-    setBrandHome(false);
+    setView("brand");
     setBrandInput(brand);
     const request = createRequest(58000);
     brandReq.current = request;
@@ -734,7 +701,11 @@ export default function App() {
       });
     } catch (error) {
       if (error.code === "cancelled") {
-        setBrandResult(request.timedOut() ? { status: "error", brand, error: ERROR_HINTS.timeout } : { status: "idle" });
+        if (request.timedOut()) setBrandResult({ status: "error", brand, error: ERROR_HINTS.timeout });
+        else {
+          setBrandResult({ status: "idle" });
+          setView("home");
+        }
       } else if (error.status === 401) {
         pendingRetry.current = "brand";
         setGateError(authAttempted.current ? "访问码不正确，请再试一次。" : "");
@@ -755,8 +726,7 @@ export default function App() {
 
   const runPotential = async () => {
     if (potential.status === "loading") return;
-    setTab("potential");
-    setPotentialHome(false);
+    setView("potential");
     const request = createRequest(58000);
     potentialReq.current = request;
     setPotential({ status: "loading" });
@@ -765,7 +735,11 @@ export default function App() {
       setPotential({ status: "done", data });
     } catch (error) {
       if (error.code === "cancelled") {
-        setPotential(request.timedOut() ? { status: "error", error: ERROR_HINTS.timeout } : { status: "idle" });
+        if (request.timedOut()) setPotential({ status: "error", error: ERROR_HINTS.timeout });
+        else {
+          setPotential({ status: "idle" });
+          setView("home");
+        }
       } else if (error.status === 401) {
         pendingRetry.current = "potential";
         setGateError(authAttempted.current ? "访问码不正确，请再试一次。" : "");
@@ -821,15 +795,17 @@ export default function App() {
     else if (retry === "potential") runPotential();
   };
 
-  const goHome = () => {
-    setTab("brand");
-    setBrandHome(true);
+  const goHome = () => setView("home");
+
+  const openPotential = () => {
+    if (potential.status === "done" || potential.status === "loading") {
+      setView("potential");
+      return;
+    }
+    runPotential();
   };
 
   const recentToShow = recentBrands.filter((brand) => !SUGGESTED_BRANDS.includes(brand));
-  const isBrandEntry = tab === "brand" && (brandResult.status === "idle" || brandHome);
-  const isPotentialEntry = tab === "potential" && (potential.status === "idle" || potentialHome);
-  const atHome = isBrandEntry || isPotentialEntry;
 
   const modal = needAccess ? (
     <AccessModal
@@ -840,12 +816,12 @@ export default function App() {
     />
   ) : null;
 
-  if (atHome) {
+  if (view === "home") {
     return (
       <>
         <div className="home">
           <header className="container hero-top">
-            <button type="button" className="home-brand" onClick={() => setTab("brand")}>
+            <button type="button" className="home-brand" onClick={goHome}>
               <img src="/logo.svg" alt="" />
               <span>赞助情报分析</span>
             </button>
@@ -854,84 +830,66 @@ export default function App() {
 
           <main className="container hero-main">
             <div className="hero-copy">
-              <ModeTabs tab={tab} onChange={setTab} dark />
-
-              {tab === "brand" ? (
-                <>
-                  <h1>
-                    这个品牌，
-                    <br />
-                    <span className="hl">现在想不想花钱赞助？</span>
-                  </h1>
-                  <p className="hero-sub">输入品牌名，联网检索最近 90 天的公开动作，判断它的赞助意愿，给出切入角度和开场话术。</p>
-                  <form
-                    className="hero-search"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      checkBrand();
-                    }}
-                  >
-                    <SearchIcon />
-                    <input
-                      value={brandInput}
-                      onChange={(event) => setBrandInput(event.target.value)}
-                      placeholder="输入品牌名，例如：瑞幸"
-                      maxLength={40}
-                      aria-label="品牌名"
-                    />
-                    <button type="submit" className="hero-cta" disabled={!brandInput.trim()}>
-                      查赞助意愿
-                    </button>
-                  </form>
-                  <div className="hero-tries">
-                    <span className="tries-label">试试</span>
-                    {SUGGESTED_BRANDS.map((brand) => (
-                      <button key={brand} type="button" className="try-chip" onClick={() => checkBrand(brand)}>
+              <h1>
+                这个品牌，
+                <br />
+                <span className="hl">现在想不想花钱赞助？</span>
+              </h1>
+              <p className="hero-sub">输入品牌名，联网检索最近 90 天的公开动作，判断它的赞助意愿，给出切入角度和开场话术。</p>
+              <form
+                className="hero-search"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  checkBrand();
+                }}
+              >
+                <SearchIcon />
+                <input
+                  value={brandInput}
+                  onChange={(event) => setBrandInput(event.target.value)}
+                  placeholder="输入品牌名，例如：瑞幸"
+                  maxLength={40}
+                  aria-label="品牌名"
+                />
+                <button type="submit" className="hero-cta" disabled={!brandInput.trim()}>
+                  查赞助意愿
+                </button>
+              </form>
+              <div className="hero-tries">
+                <span className="tries-label">试试</span>
+                {SUGGESTED_BRANDS.map((brand) => (
+                  <button key={brand} type="button" className="try-chip" onClick={() => checkBrand(brand)}>
+                    {brand}
+                  </button>
+                ))}
+                {recentToShow.length > 0 && (
+                  <>
+                    <span className="tries-label">最近</span>
+                    {recentToShow.map((brand) => (
+                      <button key={`recent-${brand}`} type="button" className="try-chip" onClick={() => checkBrand(brand)}>
                         {brand}
                       </button>
                     ))}
-                    {recentToShow.length > 0 && (
-                      <>
-                        <span className="tries-label">最近</span>
-                        {recentToShow.map((brand) => (
-                          <button key={`recent-${brand}`} type="button" className="try-chip" onClick={() => checkBrand(brand)}>
-                            {brand}
-                          </button>
-                        ))}
-                      </>
-                    )}
-                  </div>
-                  {brandResult.status === "done" && (
-                    <button type="button" className="hero-recall" onClick={() => setBrandHome(false)}>
-                      上次查询：{brandResult.brand} · 查看结果 →
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <h1>
-                    最近哪些品牌，
-                    <br />
-                    <span className="hl">可能愿意掏钱赞助？</span>
-                  </h1>
-                  <p className="hero-sub">拉取数英、广告门、SocialBeta、梅花网最近的品牌动作，自动找出值得联系的潜在赞助品牌。</p>
-                  <div className="hero-prompt">
-                    <p>扫描四个营销媒体最近的品牌动作，分析潜在赞助品牌</p>
-                    <button type="button" className="hero-cta" onClick={runPotential}>
-                      开始扫描 →
-                    </button>
-                  </div>
-                  <div className="hero-tries">
-                    <span className="tries-label">数据源</span>
-                    {DATA_SOURCES.map((source) => (
-                      <span key={source} className="hero-source">
-                        {source}
-                      </span>
-                    ))}
-                    <span className="tries-label">约 30 秒 · 失败源如实标出</span>
-                  </div>
-                </>
+                  </>
+                )}
+              </div>
+              {brandResult.status === "done" && (
+                <button type="button" className="hero-recall" onClick={() => setView("brand")}>
+                  上次查询：{brandResult.brand} · 查看结果 →
+                </button>
               )}
+
+              <div className="ai-entry">
+                <button type="button" className="ai-btn" onClick={openPotential}>
+                  {potential.status === "done" ? "查看 AI 找品牌结果" : "AI 找潜在品牌"}
+                  <span aria-hidden="true">→</span>
+                </button>
+                <span className="ai-note">
+                  {potential.status === "done"
+                    ? "上次扫描结果还在，点开查看"
+                    : "附加功能 · 扫描四个营销媒体，自动找出潜在赞助品牌"}
+                </span>
+              </div>
             </div>
 
             <div className="hero-radar">
@@ -946,10 +904,10 @@ export default function App() {
     );
   }
 
-  const isBrandLoading = tab === "brand" && brandResult.status === "loading";
-  const isBrandError = tab === "brand" && brandResult.status === "error";
-  const isPotentialLoading = tab === "potential" && potential.status === "loading";
-  const isPotentialError = tab === "potential" && potential.status === "error";
+  const isBrandLoading = view === "brand" && brandResult.status === "loading";
+  const isBrandError = view === "brand" && brandResult.status === "error";
+  const isPotentialLoading = view === "potential" && potential.status === "loading";
+  const isPotentialError = view === "potential" && potential.status === "error";
 
   return (
     <>
@@ -961,14 +919,14 @@ export default function App() {
                 <img src="/logo.svg" alt="" />
                 <span>赞助情报分析</span>
               </button>
-              <ModeTabs tab={tab} onChange={setTab} />
+              <span className="wb-context">{view === "potential" ? "AI 找潜在品牌" : "查品牌"}</span>
               <button type="button" className="wb-home" onClick={goHome}>
                 ← 返回首页
               </button>
             </div>
           </div>
           <div className="container wb-header-bottom">
-            {tab === "brand" ? (
+            {view === "brand" ? (
               <form
                 className="wb-search"
                 onSubmit={(event) => {
@@ -1005,7 +963,7 @@ export default function App() {
         </header>
 
         <main className="container wb-main">
-          {tab === "brand" && (
+          {view === "brand" && (
             <>
               {isBrandLoading && (
                 <>
@@ -1026,30 +984,19 @@ export default function App() {
                   retryLabel="重新查询"
                 />
               )}
-              {tab === "brand" && brandResult.status === "done" && (
+              {brandResult.status === "done" && (
                 <BrandResult data={brandResult.data} onCopy={copyText} copiedKey={copiedKey} />
               )}
             </>
           )}
 
-          {tab === "potential" && (
+          {view === "potential" && (
             <>
-              {isPotentialLoading && (
-                <>
-                  <div className="loading-note">
-                    <span className="spinner" aria-hidden="true" />
-                    正在抓取四个营销媒体的最近动作、整理品牌、分析潜在赞助品牌。约 30 秒。
-                    <button type="button" className="btn-text" onClick={cancelPotential}>
-                      取消
-                    </button>
-                  </div>
-                  <PotentialSkeleton />
-                </>
-              )}
+              {isPotentialLoading && <PotentialScanning onCancel={cancelPotential} />}
               {isPotentialError && (
                 <ErrorState message={potential.error} onRetry={runPotential} retryLabel="重新扫描" />
               )}
-              {tab === "potential" && potential.status === "done" && (
+              {potential.status === "done" && (
                 <PotentialResult data={potential.data} onCheckBrand={checkBrand} />
               )}
             </>
