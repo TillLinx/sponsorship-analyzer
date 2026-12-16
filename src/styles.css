@@ -191,6 +191,42 @@ p {
   flex: none;
 }
 
+.pwa-hint {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .pwa-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .pwa-hint-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: -8px -8px -8px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--mut);
+  }
+
+  .pwa-hint-close:hover {
+    color: var(--ink);
+  }
+}
+
 /* ============ topbar ============ */
 
 .topbar {

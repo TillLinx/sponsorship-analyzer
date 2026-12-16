@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const ACCESS_KEY = "sponsorship-analyzer:access-code";
 const RECENT_KEY = "sponsorship-analyzer:recent-brands";
 const OUTCOME_KEY = "sponsorship-analyzer:outcomes";
+const PWA_HINT_KEY = "sponsorship-analyzer:pwa-hint";
 const SUGGESTED_BRANDS = ["瑞幸", "霸王茶姬", "喜茶", "蕉下"];
 const DATA_SOURCES = ["数英", "广告门", "SocialBeta", "梅花网"];
 
@@ -67,6 +68,22 @@ function loadRecentBrands() {
 function loadOutcomes() {
   const raw = readStorage(OUTCOME_KEY, {});
   return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+}
+
+function isStandaloneMode() {
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches === true ||
+    window.navigator.standalone === true
+  );
+}
+
+function pwaAddHintText() {
+  const ua = window.navigator.userAgent || "";
+  const isIOS =
+    /iphone|ipad|ipod/i.test(ua) ||
+    (/macintosh/i.test(ua) && (window.navigator.maxTouchPoints || 0) > 1);
+  if (isIOS) return "添加到主屏幕：点底部「分享」，选「添加到主屏幕」";
+  return "添加到主屏幕：点浏览器菜单，选「添加到主屏幕」";
 }
 
 function createRequest(timeoutMs = 58000) {
@@ -169,6 +186,14 @@ function ChevronRightIcon({ size = 12 }) {
   return (
     <svg className="ui-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+function CloseIcon({ size = 14 }) {
+  return (
+    <svg className="ui-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <path d="M6 6l12 12M18 6 6 18" />
     </svg>
   );
 }
@@ -655,6 +680,17 @@ function ErrorState({ message, onRetry, retryLabel = "重新查询" }) {
   );
 }
 
+function PwaHint({ onDismiss }) {
+  return (
+    <div className="pwa-hint" role="note">
+      <span>{pwaAddHintText()}</span>
+      <button type="button" className="pwa-hint-close" onClick={onDismiss} aria-label="关闭">
+        <CloseIcon />
+      </button>
+    </div>
+  );
+}
+
 function AccessModal({ value, onChange, onSubmit, error }) {
   return (
     <div className="gate-overlay">
@@ -725,6 +761,9 @@ export default function App() {
   const [brandResult, setBrandResult] = useState({ status: "idle" });
   const [potential, setPotential] = useState({ status: "idle" });
   const [copyNotice, setCopyNotice] = useState("");
+  const [pwaHint, setPwaHint] = useState(
+    () => !isStandaloneMode() && readStorage(PWA_HINT_KEY, false) !== true
+  );
   const pendingRetry = useRef(null);
   const noticeTimer = useRef(null);
   const authAttempted = useRef(false);
@@ -736,6 +775,12 @@ export default function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [view]);
+
+  useEffect(() => {
+    if (pwaHint) writeStorage(PWA_HINT_KEY, true);
+  }, [pwaHint]);
+
+  const dismissPwaHint = () => setPwaHint(false);
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -853,8 +898,7 @@ export default function App() {
     }
   };
 
-  const recordOutcome = (brand, status, result) => {
-    const name = String(brand || "").trim();
+  const recordOutcome = (brand, status, result) => {    const name = String(brand || "").trim();
     const key = name.toLowerCase();
     if (!key) return;
     setOutcomes((current) => {
@@ -923,6 +967,8 @@ export default function App() {
               <span className="topbar-note">内部邀请试用</span>
             </div>
           </header>
+
+          {pwaHint && <PwaHint onDismiss={dismissPwaHint} />}
 
           <main className="container home-main">
             <section className="home-query">
@@ -1098,6 +1144,8 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {pwaHint && <PwaHint onDismiss={dismissPwaHint} />}
 
         <main className="container wb-main">
           {view === "brand" && (
