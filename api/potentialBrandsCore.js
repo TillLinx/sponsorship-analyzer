@@ -28,6 +28,61 @@ function recencyWeight(publishedAt, now) {
   return 0.2;
 }
 
+function normalizeUrlKey(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  try {
+    const url = new URL(text);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.replace(/\/+$/, "");
+    return `${host}${path}`;
+  } catch {
+    return "";
+  }
+}
+
+function normalizeTitleKey(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function titleBigrams(value) {
+  const grams = new Set();
+  for (let i = 0; i < value.length - 1; i += 1) grams.add(value.slice(i, i + 2));
+  return grams;
+}
+
+function similarTitles(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length < 8 || b.length < 8) return false;
+  const gramsA = titleBigrams(a);
+  const gramsB = titleBigrams(b);
+  if (gramsA.size === 0 || gramsB.size === 0) return false;
+  let shared = 0;
+  for (const gram of gramsA) if (gramsB.has(gram)) shared += 1;
+  return shared / (gramsA.size + gramsB.size - shared) >= 0.75;
+}
+
+export function dedupeBrandItems(items = []) {
+  const kept = [];
+  const urls = new Set();
+  const titles = [];
+  for (const item of items) {
+    const urlKey = normalizeUrlKey(item?.url);
+    const titleKey = normalizeTitleKey(item?.title);
+    if (urlKey && urls.has(urlKey)) continue;
+    if (titleKey && titles.some((previous) => similarTitles(previous, titleKey))) continue;
+    if (urlKey) urls.add(urlKey);
+    if (titleKey) titles.push(titleKey);
+    kept.push(item);
+  }
+  return kept;
+}
+
 function sortByDateDesc(items) {
   return [...items].sort((a, b) => {
     if (a.publishedAt && b.publishedAt) {
@@ -76,7 +131,7 @@ function groupBrandItems(items) {
   return [...groups.values()].map((group) => {
     const brand = [...group.variants.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0];
-    const sorted = sortByDateDesc(group.items);
+    const sorted = sortByDateDesc(dedupeBrandItems(group.items));
     return {
       brand,
       items: sorted.map((item) => ({ ...item, brand })),

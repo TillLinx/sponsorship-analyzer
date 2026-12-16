@@ -63,12 +63,20 @@ export function parseRelativeDate(text, now = new Date()) {
     const month = Number(monthDay[1]);
     const day = Number(monthDay[2]);
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${now.getFullYear()}-${pad2(month)}-${pad2(day)}`;
+      let year = now.getFullYear();
+      const candidate = new Date(year, month - 1, day);
+      if (candidate.getTime() > now.getTime() + 86400000) year -= 1;
+      return `${year}-${pad2(month)}-${pad2(day)}`;
     }
   }
 
   if (/今天|刚刚/.test(raw)) return formatDate(now);
+  const minutesAgo = raw.match(/(\d+)\s*分钟前/);
+  if (minutesAgo) return formatDate(new Date(now.getTime() - Number(minutesAgo[1]) * 60000));
+  const hoursAgo = raw.match(/(\d+)\s*小时前/);
+  if (hoursAgo) return formatDate(new Date(now.getTime() - Number(hoursAgo[1]) * 3600000));
   if (/昨天/.test(raw)) return formatDate(new Date(now.getTime() - 86400000));
+  if (/前天/.test(raw)) return formatDate(new Date(now.getTime() - 2 * 86400000));
   const daysAgo = raw.match(/(\d+)\s*天前/);
   if (daysAgo) return formatDate(new Date(now.getTime() - Number(daysAgo[1]) * 86400000));
   return null;
@@ -210,11 +218,15 @@ ${JSON.stringify(evidenceLines, null, 1)}
 硬性规则：
 - 事实只能来自联网搜索结果或上面的条目；查不到就写「未查到」，不得编造融资、人事、销量等数据。
 - 给不出确切来源 URL 的信号，url 留空，不要编 URL；source 写你能确认的来源名。引用上面条目时使用原条目的 URL；引用联网搜索结果时使用你实际检索到的文章 URL。
-- 评分是「赞助意愿」的代理判断，只依据公开可见的营销活跃度推断，不代表品牌已确认有赞助预算：近期有活跃投放/联名/代言/新品推广 → 高（7-10）；只有零散动作 → 中（4-6）；查不到近期动作 → 低（1-3）。
+- 评分是「赞助意愿」的代理判断，只依据公开可见的营销活跃度推断，不代表品牌已确认有赞助预算。分档锚点：
+  · 7-10 高：近 30 天有多条明确营销动作（代言/联名/新品/大 campaign），或一次大型 campaign 且持续投放；
+  · 4-6 中：近 90 天有零散 1-2 条动作，或只有常规上新/门店类弱动作；
+  · 1-3 低：近 90 天几乎查不到可核实动作。
+- scoreBasis 列出支撑 desireScore 的 signals 序号（从 1 开始）：1 条依据最高 8 分，2 条最高 9 分，3 条及以上才可给 10 分。
 - 每条 signals 必须贴近赞助/营销预算判断，最多 4 条；优先引用上面带 URL 的条目。
 
 严格只输出 JSON，不要 markdown：
-{"brand":"${brand}","desireScore":1到10的整数,"scoreLabel":"一句话判断，30字内","signals":[{"type":"代言|新品|联名|campaign|门店|出海|融资|人事|其他","content":"具体动作，60字内","date":"YYYY-MM-DD 或 空","source":"来源名","url":"http://... 或 空"}],"brandStrategy":"当前营销重点，1-2句","targetAudience":"目标人群，1句","timing":"为什么现在适合/不适合联系，1-2句","approach":"切入角度与话术建议，2句","redFlags":"风险或不确知信息，1句","outreach":{"wechat":"微信开场白 80-140字","emailSubject":"邮件标题 20字内","emailBody":"邮件正文 120-220字","referral":"转介绍话术 60-120字"}}`;
+{"brand":"${brand}","desireScore":1到10的整数,"scoreBasis":[1],"scoreLabel":"一句话判断，30字内","signals":[{"type":"代言|新品|联名|campaign|门店|出海|融资|人事|其他","content":"具体动作，60字内","date":"YYYY-MM-DD 或 空","source":"来源名","url":"http://... 或 空"}],"brandStrategy":"当前营销重点，1-2句","targetAudience":"目标人群，1句","timing":"为什么现在适合/不适合联系，1-2句","approach":"切入角度与话术建议，2句","redFlags":"风险或不确知信息，1句","outreach":{"wechat":"微信开场白 80-140字","emailSubject":"邮件标题 20字内","emailBody":"邮件正文 120-220字","referral":"转介绍话术 60-120字"}}`;
 }
 
 function clip(value, max) {
@@ -240,11 +252,52 @@ function normalizeUrlKey(value) {
   }
 }
 
-export function evidenceLevelFor({ signalCount = 0, evidenceCount = 0 } = {}) {
-  const total = signalCount + evidenceCount;
+export function evidenceLevelFor({ verifiedCount = 0, unverifiedCount = 0 } = {}) {
+  const total = verifiedCount + unverifiedCount;
   if (total === 0) return "不足";
-  if (total <= 2) return "有限";
-  return "充足";
+  if (verifiedCount >= 2 || (verifiedCount >= 1 && unverifiedCount >= 2)) return "充足";
+  return "有限";
+}
+
+const SIGNAL_WINDOW_DAYS = 90;
+
+const TITLE_STOP_GRAMS = new Set([
+  "品牌", "营销", "广告", "联名", "代言", "新品", "合作", "活动", "发布", "推出",
+  "上线", "官宣", "系列", "产品", "消费", "案例", "年度", "本周", "今日", "昨日",
+  "值得", "关注", "市场", "中国", "全球", "行业", "报告", "数据", "设计", "趋势",
+  "增长", "用户", "故事", "创意", "生意", "公司", "首发", "全新", "打造", "观察",
+]);
+
+function bigrams(text) {
+  const normalized = String(text || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+  const grams = new Set();
+  for (let i = 0; i < normalized.length - 1; i += 1) grams.add(normalized.slice(i, i + 2));
+  return grams;
+}
+
+export function titleMatchesContent(title, content) {
+  const contentGrams = bigrams(content);
+  if (contentGrams.size === 0) return false;
+  for (const gram of bigrams(title)) {
+    if (TITLE_STOP_GRAMS.has(gram)) continue;
+    if (contentGrams.has(gram)) return true;
+  }
+  return false;
+}
+
+function validIsoDate(value) {
+  const match = String(value || "").trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2000 || month < 1 || month > 12 || day < 1 || day > 31) return "";
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
+  return `${year}-${pad2(month)}-${pad2(day)}`;
 }
 
 function normalizeOutreach(value) {
@@ -258,7 +311,30 @@ function normalizeOutreach(value) {
   return Object.values(outreach).some(Boolean) ? outreach : null;
 }
 
-export function normalizeBrandIntent(value, { brand, evidence = [] } = {}) {
+export function scoreCeilingForBasis(basisCount = 0) {
+  if (basisCount >= 3) return 10;
+  if (basisCount === 2) return 9;
+  if (basisCount === 1) return 8;
+  return 0;
+}
+
+function parseScoreBasis(value, signalCount) {
+  const raw = Array.isArray(value?.scoreBasis) ? value.scoreBasis : [];
+  const seen = new Set();
+  const indexes = [];
+  for (const entry of raw) {
+    const index = Number(entry);
+    if (!Number.isInteger(index) || index < 1 || index > signalCount || seen.has(index)) continue;
+    seen.add(index);
+    indexes.push(index);
+  }
+  if (indexes.length === 0) {
+    for (let index = 1; index <= signalCount; index += 1) indexes.push(index);
+  }
+  return indexes.sort((a, b) => a - b);
+}
+
+export function normalizeBrandIntent(value, { brand, evidence = [], now = new Date() } = {}) {
   const evidenceItems = Array.isArray(evidence) ? evidence : [];
   const evidenceByUrl = new Map();
   for (const item of evidenceItems) {
@@ -270,30 +346,52 @@ export function normalizeBrandIntent(value, { brand, evidence = [] } = {}) {
   const numericScore = rawScore === null || rawScore === undefined || rawScore === "" ? NaN : Number(rawScore);
   const parsedScore = Number.isFinite(numericScore) ? Math.max(1, Math.min(10, Math.round(numericScore))) : null;
 
+  const todayText = formatDate(now);
+  const cutoffText = formatDate(new Date(now.getTime() - SIGNAL_WINDOW_DAYS * 86400000));
+
   const signals = (Array.isArray(value?.signals) ? value.signals : [])
     .map((signal) => {
+      const content = clip(signal?.content, 80);
+      if (!content) return null;
+
+      let date = validIsoDate(signal?.date);
+      if (date && date < cutoffText) return null;
+      if (date && date > todayText) date = "";
+
       const url = safeUrl(signal?.url);
       const matched = url ? evidenceByUrl.get(normalizeUrlKey(url)) : null;
+      const verified = Boolean(matched) && titleMatchesContent(matched.title, content);
+
+      if (!date && matched?.publishedAt) {
+        const matchedDate = validIsoDate(matched.publishedAt);
+        if (matchedDate && matchedDate >= cutoffText && matchedDate <= todayText) date = matchedDate;
+      }
+
       return {
         type: SIGNAL_TYPES.includes(signal?.type) ? signal.type : "其他",
-        content: clip(signal?.content, 80),
-        date: clip(signal?.date, 20) || clip(matched?.publishedAt, 20),
+        content,
+        date,
         source: clip(signal?.source, 30) || clip(matched?.sourceName, 30),
         url,
-        verified: Boolean(matched),
+        verified,
       };
     })
-    .filter((signal) => signal.content)
+    .filter(Boolean)
     .slice(0, 5);
 
-  const evidenceLevel = evidenceLevelFor({ signalCount: signals.length, evidenceCount: evidenceItems.length });
+  const verifiedCount = signals.filter((signal) => signal.verified).length;
+  const evidenceLevel = evidenceLevelFor({ verifiedCount, unverifiedCount: signals.length - verifiedCount });
   const insufficient = evidenceLevel === "不足";
-  const desireScore = insufficient ? null : parsedScore;
+  const scoreBasis = parseScoreBasis(value, signals.length);
+  const clampedScore =
+    parsedScore === null ? null : Math.min(parsedScore, scoreCeilingForBasis(scoreBasis.length));
+  const desireScore = insufficient ? null : clampedScore;
   const desireLevel = desireScore === null ? "不足" : desireScore >= 7 ? "高" : desireScore >= 4 ? "中" : "低";
 
   return {
     brand: clip(brand, 40) || clip(value?.brand, 40),
     desireScore,
+    scoreBasis,
     desireLevel,
     evidenceLevel,
     scoreLabel: insufficient ? "未查到可核实的近期动作" : clip(value?.scoreLabel, 60) || "未查到明确判断依据",

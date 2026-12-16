@@ -47,6 +47,19 @@ test("pickCandidateBrands merges brand name variants", () => {
   assert.equal(candidates[0].items.every((item) => item.brand === "瑞幸咖啡"), true);
 });
 
+test("pickCandidateBrands counts a cross-source duplicate action once", () => {
+  const items = [
+    { id: "1", title: "瑞幸官宣刘亦菲为品牌代言人", sourceName: "数英", publishedAt: "2026-12-15", actionType: "代言", brand: "瑞幸", url: "https://example.com/a" },
+    { id: "2", title: "瑞幸官宣刘亦菲为品牌代言人", sourceName: "SocialBeta", publishedAt: "2026-12-15", actionType: "代言", brand: "瑞幸", url: "https://example.com/b" },
+    { id: "3", title: "某竞品发布冬季新品系列", sourceName: "数英", publishedAt: "2026-12-14", actionType: "campaign", brand: "竞品", url: "https://example.com/c" },
+    { id: "4", title: "某竞品开启线下快闪活动", sourceName: "数英", publishedAt: "2026-12-14", actionType: "campaign", brand: "竞品", url: "https://example.com/d" },
+  ];
+  const candidates = pickCandidateBrands(items, { now: NOW });
+  const luckin = candidates.find((candidate) => candidate.brand === "瑞幸");
+  assert.equal(luckin.items.length, 1);
+  assert.equal(candidates[0].brand, "竞品");
+});
+
 test("potentialBrandsPrompt includes candidate ids, titles and tier rules", () => {
   const candidates = pickCandidateBrands(ITEMS, { now: NOW });
   const prompt = potentialBrandsPrompt(candidates);

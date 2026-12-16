@@ -14,8 +14,8 @@
 - `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 找潜在品牌), access-code gate, recent searches, local follow-up outcomes.
 - `src/main.jsx`: React entry.
 - `src/styles.css`: design tokens and full UI styles (dark graphite workspace, green accent, verdict colors).
-- `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search, web search model call, signal verification, evidence level, normalization.
-- `api/potential-brands.js` + `api/potentialBrandsCore.js` + `api/discoverBrandsCore.js`: line 2 — four-source list crawl, brand review, candidate ranking (action weight + recency + brand-name merge) and potential-sponsor analysis.
+- `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search, web search model call, signal verification (URL + content match, 90-day date window), evidence level from signals only, normalization.
+- `api/potential-brands.js` + `api/potentialBrandsCore.js` + `api/discoverBrandsCore.js`: line 2 — four-source list crawl with per-site structured parsers, brand review, candidate ranking (action weight + recency + brand-name merge + cross-source dedupe) and potential-sponsor analysis.
 - `api/model.js`: shared Bailian model caller with timeout, classified errors, optional web search.
 - `api/guard.js`: access code, per-IP rate limit, error body helper.
 - `docs/DESIGN.md`: UI contract (two-line layout, palette, type scale, states).
@@ -56,7 +56,7 @@ Request: `{ "brand": "瑞幸" }` (1–40 chars).
 
 Flow: parallel site search on SocialBeta (`/search/<brand>`) and 数英 (`/search?kw=<brand>`); then one Bailian call with web search enabled (`enable_search: true`, `forced_search: true`, `freshness: 180`, `enable_thinking: false`; Bailian only accepts freshness 7/30/180/365, the prompt enforces the 90-day cutoff). Facts must come only from these sources; missing fields are `未查到`.
 
-Server-side post-rules: each signal is checked against the site evidence URLs (`verified: true` only on a URL match, source/date backfilled from the matched item); `evidenceLevel` is derived from signal count + site evidence count (`充足` ≥3, `有限` 1–2, `不足` 0). When `证据不足`, `desireScore` is `null` and `desireLevel` is `不足` (no 1–10 score is issued). The `webSearch` object records that search was requested; Bailian's compatible-mode response carries no citation metadata, so search results cannot be independently verified.
+Server-side post-rules: each signal is checked against the site evidence URLs; `verified: true` only when the URL matches a crawled item AND the signal content shares a non-stopword 2-gram with that item's title (source/date backfilled from the matched item). Signal dates must be valid YYYY-MM-DD inside the 90-day window — older signals are dropped, invalid/future dates cleared. `evidenceLevel` counts signals only: `充足` = ≥2 verified signals or ≥1 verified plus ≥2 unverified, `有限` = any other non-empty signal set, `不足` = 0 signals (site items alone never yield a score). When `不足`, `desireScore` is `null` and `desireLevel` is `不足` (no 1–10 score is issued). The model returns `scoreBasis` (1-based indexes into `signals`) and the server caps the score by its length: 1 basis → max 8, 2 → max 9, 3+ → 10; missing or invalid `scoreBasis` falls back to all signals. The prompt carries band anchors (high = multiple clear actions within 30 days; mid = sparse or weak actions; low = no verifiable actions). The `webSearch` object records that search was requested; Bailian's compatible-mode response carries no citation metadata, so search results cannot be independently verified.
 
 Response:
 
@@ -67,6 +67,7 @@ Response:
   "result": {
     "brand": "瑞幸",
     "desireScore": 8,
+    "scoreBasis": [1, 2],
     "desireLevel": "高",
     "evidenceLevel": "充足",
     "scoreLabel": "高频联名 + 新品推广，营销预算活跃",
@@ -85,7 +86,7 @@ Response:
 
 Request: `{}`.
 
-Flow: crawl four list pages (数英 / 广告门 / SocialBeta / 梅花网) → model brand review of the newest 90 items in three batches of 30 → merge brand-name variants (width/case/whitespace, prefix variants such as 瑞幸 / 瑞幸咖啡) → rank candidate brands by action weight (代言 > 联名 > 新品 > campaign > 出海 > 门店 > 其他) × recency decay (7/14/30-day steps), top 10, up to 4 items each → model analysis → validated results.
+Flow: crawl four list pages (数英 / 广告门 / SocialBeta / 梅花网), each with a per-site parser that reads the item's own structured date (数英 `h3` + `label.v_m`; SocialBeta `div.tit` + `div.date`, falling back to the `div.hdtitle` day header; 广告门 `article_1` card fields; 梅花网 embedded `__NEXT_DATA__` shots) → model brand review of the newest 90 items in three batches of 30 → merge brand-name variants (width/case/whitespace, prefix variants such as 瑞幸 / 瑞幸咖啡), dedupe cross-source duplicate actions (same URL key, same normalized title, or bigram Jaccard ≥ 0.75) → rank candidate brands by action weight (代言 > 联名 > 新品 > campaign > 出海 > 门店 > 其他) × recency decay (7/14/30-day steps), top 10, up to 4 items each → model analysis → validated results.
 
 Response:
 

@@ -8,16 +8,26 @@ import {
   parseRelativeDate,
   parseSocialBetaSearch,
   searchBrandEvidence,
+  titleMatchesContent,
 } from "./brandIntentCore.js";
 
 const NOW = new Date("2026-12-15T08:00:00");
 
 test("parseRelativeDate handles relative, month-day and full dates", () => {
   assert.equal(parseRelativeDate("昨天 13:30", NOW), "2026-12-14");
+  assert.equal(parseRelativeDate("前天 17:00", NOW), "2026-12-13");
+  assert.equal(parseRelativeDate("3分钟前", NOW), "2026-12-15");
+  assert.equal(parseRelativeDate("2小时前", NOW), "2026-12-15");
   assert.equal(parseRelativeDate("3 天前", NOW), "2026-12-12");
   assert.equal(parseRelativeDate("12-11", NOW), "2026-12-11");
   assert.equal(parseRelativeDate("2026-11-10", NOW), "2026-11-10");
   assert.equal(parseRelativeDate("", NOW), null);
+});
+
+test("parseRelativeDate rolls a month-day date back a year when it lies ahead", () => {
+  const jan2 = new Date("2027-01-02T08:00:00");
+  assert.equal(parseRelativeDate("12月30日", jan2), "2026-12-30");
+  assert.equal(parseRelativeDate("12月16日", NOW), "2026-12-16");
 });
 
 test("parseSocialBetaSearch extracts campaign entries with relative dates", () => {
@@ -102,10 +112,11 @@ test("normalizeBrandIntent clamps score, derives level and sanitizes fields", ()
       brandStrategy: "高频联名与新品",
       outreach: { wechat: "你好", emailSubject: "", emailBody: "", referral: "" },
     },
-    { brand: "瑞幸" }
+    { brand: "瑞幸", now: NOW }
   );
   assert.equal(result.brand, "瑞幸");
-  assert.equal(result.desireScore, 10);
+  assert.equal(result.desireScore, 9);
+  assert.deepEqual(result.scoreBasis, [1, 2]);
   assert.equal(result.desireLevel, "高");
   assert.equal(result.evidenceLevel, "有限");
   assert.equal(result.signals.length, 2);
@@ -128,9 +139,9 @@ test("normalizeBrandIntent verifies signal URLs against evidence and backfills m
         { type: "联名", content: "某未核验动作", url: "https://example.com/news/1", source: "某媒体" },
       ],
     },
-    { brand: "瑞幸", evidence }
+    { brand: "瑞幸", evidence, now: NOW }
   );
-  assert.equal(result.evidenceLevel, "充足");
+  assert.equal(result.evidenceLevel, "有限");
   assert.equal(result.desireScore, 8);
   assert.equal(result.desireLevel, "高");
   assert.equal(result.signals[0].verified, true);
@@ -140,10 +151,66 @@ test("normalizeBrandIntent verifies signal URLs against evidence and backfills m
   assert.equal(result.signals[1].source, "某媒体");
 });
 
-test("normalizeBrandIntent suppresses score when there is no evidence at all", () => {
+test("normalizeBrandIntent requires the signal content to match the cited evidence item", () => {
+  const evidence = [
+    { title: "某咖啡品牌新品发布会", url: "https://socialbeta.com/campaign/1", sourceName: "SocialBeta", publishedAt: "2026-12-14" },
+  ];
+  const result = normalizeBrandIntent(
+    {
+      desireScore: 8,
+      signals: [
+        { type: "联名", content: "与某运动品牌联名推出限定包装", url: "https://socialbeta.com/campaign/1" },
+      ],
+    },
+    { brand: "某咖啡", evidence, now: NOW }
+  );
+  assert.equal(result.signals[0].verified, false);
+  assert.equal(result.evidenceLevel, "有限");
+  assert.equal(titleMatchesContent("某咖啡品牌新品发布会", "与某运动品牌联名推出限定包装"), false);
+});
+
+test("normalizeBrandIntent yields 充足 for two verified signals or one verified plus two unverified", () => {
+  const evidence = [
+    { title: "瑞幸联名杯上线", url: "https://socialbeta.com/campaign/1", sourceName: "SocialBeta", publishedAt: "2026-12-14" },
+    { title: "瑞幸官宣新代言人", url: "https://socialbeta.com/campaign/2", sourceName: "SocialBeta", publishedAt: "2026-12-13" },
+  ];
+  const twoVerified = normalizeBrandIntent(
+    {
+      desireScore: 8,
+      signals: [
+        { type: "联名", content: "瑞幸联名杯上线", url: "https://socialbeta.com/campaign/1" },
+        { type: "代言", content: "瑞幸官宣新代言人", url: "https://socialbeta.com/campaign/2" },
+      ],
+    },
+    { brand: "瑞幸", evidence, now: NOW }
+  );
+  assert.equal(twoVerified.evidenceLevel, "充足");
+  assert.equal(twoVerified.desireScore, 8);
+
+  const oneVerifiedTwoUnverified = normalizeBrandIntent(
+    {
+      desireScore: 8,
+      signals: [
+        { type: "联名", content: "瑞幸联名杯上线", url: "https://socialbeta.com/campaign/1" },
+        { type: "新品", content: "某媒体提到的新品动作", url: "https://example.com/a" },
+        { type: "门店", content: "某媒体提到的新店动作", url: "https://example.com/b" },
+      ],
+    },
+    { brand: "瑞幸", evidence, now: NOW }
+  );
+  assert.equal(oneVerifiedTwoUnverified.evidenceLevel, "充足");
+});
+
+test("normalizeBrandIntent suppresses score when site evidence exists but signals are empty", () => {
+  const evidence = Array.from({ length: 5 }, (_, i) => ({
+    title: `瑞幸出现在某周报第${i}期`,
+    url: `https://socialbeta.com/article/${i}`,
+    sourceName: "SocialBeta",
+    publishedAt: "2026-12-14",
+  }));
   const result = normalizeBrandIntent(
     { desireScore: 9, scoreLabel: "近期动作频繁", signals: [] },
-    { brand: "冷门品牌", evidence: [] }
+    { brand: "瑞幸", evidence, now: NOW }
   );
   assert.equal(result.evidenceLevel, "不足");
   assert.equal(result.desireScore, null);
@@ -151,9 +218,55 @@ test("normalizeBrandIntent suppresses score when there is no evidence at all", (
   assert.equal(result.scoreLabel, "未查到可核实的近期动作");
 });
 
+test("normalizeBrandIntent drops stale signals and clears invalid or future dates", () => {
+  const result = normalizeBrandIntent(
+    {
+      desireScore: 6,
+      signals: [
+        { type: "联名", content: "三个月前的旧动作", date: "2026-09-10", url: "https://example.com/old" },
+        { type: "新品", content: "近期的未核验动作", date: "2026-12-14", url: "https://example.com/new" },
+        { type: "门店", content: "日期写坏的动作", date: "上周三", url: "https://example.com/bad" },
+        { type: "代言", content: "日期在未来的动作", date: "2027-01-05", url: "https://example.com/future" },
+      ],
+    },
+    { brand: "某品牌", now: NOW }
+  );
+  assert.equal(result.signals.length, 3);
+  assert.equal(result.signals.some((signal) => signal.content === "三个月前的旧动作"), false);
+  assert.equal(result.signals[0].date, "2026-12-14");
+  assert.equal(result.signals[1].date, "");
+  assert.equal(result.signals[2].date, "");
+});
+
+test("normalizeBrandIntent caps the score by the number of cited basis signals", () => {
+  const signals = [
+    { type: "联名", content: "信号一", url: "https://example.com/1" },
+    { type: "代言", content: "信号二", url: "https://example.com/2" },
+    { type: "新品", content: "信号三", url: "https://example.com/3" },
+  ];
+  const one = normalizeBrandIntent({ desireScore: 10, scoreBasis: [1], signals }, { brand: "A", now: NOW });
+  assert.equal(one.desireScore, 8);
+  assert.deepEqual(one.scoreBasis, [1]);
+  const two = normalizeBrandIntent({ desireScore: 10, scoreBasis: ["1", "2"], signals }, { brand: "B", now: NOW });
+  assert.equal(two.desireScore, 9);
+  const three = normalizeBrandIntent({ desireScore: 10, scoreBasis: [1, 2, 3], signals }, { brand: "C", now: NOW });
+  assert.equal(three.desireScore, 10);
+  assert.deepEqual(three.scoreBasis, [1, 2, 3]);
+  const invalid = normalizeBrandIntent({ desireScore: 10, scoreBasis: [99], signals }, { brand: "D", now: NOW });
+  assert.deepEqual(invalid.scoreBasis, [1, 2, 3]);
+  assert.equal(invalid.desireScore, 10);
+});
+
+test("brandIntentPrompt includes scoring anchors and the scoreBasis rule", () => {
+  const prompt = brandIntentPrompt({ brand: "瑞幸", evidence: [], now: NOW });
+  assert.match(prompt, /分档锚点/);
+  assert.match(prompt, /scoreBasis/);
+  assert.match(prompt, /1 条依据最高 8 分/);
+});
+
 test("normalizeBrandIntent maps mid and low scores", () => {
-  const mid = normalizeBrandIntent({ desireScore: 5, signals: [{ content: "零散动作" }] }, { brand: "A" });
-  const low = normalizeBrandIntent({ desireScore: 2, outreach: null, signals: [{ content: "少量动作" }] }, { brand: "B" });
+  const mid = normalizeBrandIntent({ desireScore: 5, signals: [{ content: "零散动作" }] }, { brand: "A", now: NOW });
+  const low = normalizeBrandIntent({ desireScore: 2, outreach: null, signals: [{ content: "少量动作" }] }, { brand: "B", now: NOW });
   assert.equal(mid.desireLevel, "中");
   assert.equal(low.desireLevel, "低");
   assert.equal(low.outreach, null);

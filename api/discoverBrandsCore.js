@@ -1,40 +1,10 @@
-export const SOURCES = [
-  {
-    key: "digitaling",
-    name: "数英",
-    url: "https://www.digitaling.com/articles",
-    baseUrl: "https://www.digitaling.com",
-    pattern: /digitaling\.com\/articles\/\d+\.html/i,
-  },
-  {
-    key: "adquan",
-    name: "广告门",
-    url: "https://www.adquan.com/",
-    baseUrl: "https://www.adquan.com",
-    pattern: /adquan\.com\/article\/\d+/i,
-  },
-  {
-    key: "socialbeta",
-    name: "SocialBeta",
-    url: "https://socialbeta.com/",
-    baseUrl: "https://socialbeta.com",
-    pattern: /socialbeta\.com\/campaign\/\d+/i,
-  },
-  {
-    key: "meihua",
-    name: "梅花网",
-    url: "https://www.meihua.info/",
-    baseUrl: "https://www.meihua.info",
-    pattern: /meihua\.info\/(?:shots|article)\/\d+/i,
-  },
-];
+import { parseRelativeDate } from "./brandIntentCore.js";
 
 export const ACTION_TYPES = ["代言", "新品", "联名", "campaign", "出海", "门店", "其他"];
 
 const MAX_ITEMS_PER_SOURCE = 40;
 const FETCH_TIMEOUT_MS = 8000;
 const TITLE_MIN_LENGTH = 4;
-const DATE_WINDOW_CHARS = 900;
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36";
 
@@ -56,101 +26,201 @@ function cleanTitle(html) {
     .trim();
 }
 
-function absoluteUrl(href, baseUrl) {
-  const value = String(href || "").trim();
-  if (/^https?:\/\//i.test(value)) return value;
-  if (value.startsWith("//")) return `https:${value}`;
-  if (value.startsWith("/")) return `${baseUrl}${value}`;
-  return "";
+function pushItem(items, seen, item) {
+  if (!item.title || item.title.length < TITLE_MIN_LENGTH) return;
+  if (seen.has(item.url)) return;
+  seen.add(item.url);
+  items.push(item);
 }
 
-function pad2(value) {
-  return String(value).padStart(2, "0");
-}
-
-function collectDateMatches(text, now) {
-  const matches = [];
-  let match;
-
-  const fullPattern = /(20\d{2})[-/.年]\s*(\d{1,2})[-/.月]\s*(\d{1,2})/g;
-  while ((match = fullPattern.exec(text)) !== null) {
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      matches.push({
-        date: `${match[1]}-${pad2(month)}-${pad2(day)}`,
-        start: match.index,
-        end: match.index + match[0].length,
-      });
-    }
-  }
-
-  const monthDayPattern = /(\d{1,2})月(\d{1,2})日/g;
-  while ((match = monthDayPattern.exec(text)) !== null) {
-    const start = match.index;
-    const end = start + match[0].length;
-    if (matches.some((item) => start < item.end && end > item.start)) continue;
-    const month = Number(match[1]);
-    const day = Number(match[2]);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      matches.push({
-        date: `${now.getFullYear()}-${pad2(month)}-${pad2(day)}`,
-        start,
-        end,
-      });
-    }
-  }
-
-  return matches.sort((a, b) => a.start - b.start);
-}
-
-function extractDateNear(html, start, end, now) {
-  const forwardStart = end;
-  const forwardMatches = collectDateMatches(html.slice(forwardStart, forwardStart + DATE_WINDOW_CHARS), now);
-  const backwardStart = Math.max(0, start - DATE_WINDOW_CHARS);
-  const backwardMatches = collectDateMatches(html.slice(backwardStart, start), now);
-
-  let best = null;
-  if (forwardMatches.length > 0) {
-    best = { date: forwardMatches[0].date, distance: forwardMatches[0].start };
-  }
-  if (backwardMatches.length > 0) {
-    const last = backwardMatches[backwardMatches.length - 1];
-    const distance = start - (backwardStart + last.end);
-    if (!best || distance < best.distance) best = { date: last.date, distance };
-  }
-  return best ? best.date : null;
-}
-
-export function parseListPage(html, source, { now = new Date() } = {}) {
+export function parseDigitalingList(html, { now = new Date() } = {}) {
   const items = [];
   const seen = new Set();
-  const anchorPattern = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const liPattern = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
   let match;
-
-  while ((match = anchorPattern.exec(String(html || ""))) !== null) {
-    const url = absoluteUrl(match[1], source.baseUrl);
-    if (!url || !source.pattern.test(url)) continue;
-    if (seen.has(url)) continue;
-
-    const title = cleanTitle(match[2]);
-    if (title.length < TITLE_MIN_LENGTH) continue;
-
-    seen.add(url);
-    items.push({
-      title,
-      url,
-      publishedAt: extractDateNear(String(html || ""), match.index, match.index + match[0].length, now),
+  while ((match = liPattern.exec(String(html || ""))) !== null) {
+    const chunk = match[1];
+    const heading = chunk.match(
+      /<h3\b[^>]*>\s*<a\b[^>]*href="(https:\/\/www\.digitaling\.com\/articles\/\d+\.html)"[^>]*>([\s\S]*?)<\/a>/i
+    );
+    if (!heading) continue;
+    const dateMatch =
+      chunk.match(/<label\b[^>]*class="[^"]*\bv_m\b[^"]*"[^>]*>\s*(20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})\s*<\/label>/i) ||
+      chunk.match(/(20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})/);
+    pushItem(items, seen, {
+      title: cleanTitle(heading[2]),
+      url: heading[1],
+      publishedAt: dateMatch ? parseRelativeDate(dateMatch[1], now) : null,
+      sourceName: "数英",
+      sourceKey: "digitaling",
     });
     if (items.length >= MAX_ITEMS_PER_SOURCE) break;
   }
-
   return items;
 }
 
+function parseSocialBetaHeaderDate(text, now) {
+  const clean = cleanTitle(text);
+  if (!clean) return null;
+  if (/今天/.test(clean)) return parseRelativeDate("今天", now);
+  if (/昨天/.test(clean)) return parseRelativeDate("昨天", now);
+  if (/前天/.test(clean)) return parseRelativeDate("前天", now);
+  const monthDay = clean.match(/(\d{1,2})月(\d{1,2})日/);
+  if (monthDay) return parseRelativeDate(`${monthDay[1]}月${monthDay[2]}日`, now);
+  return null;
+}
+
+export function parseSocialBetaList(html, { now = new Date() } = {}) {
+  const items = [];
+  const seen = new Set();
+  const tokenPattern =
+    /<div\b[^>]*class="[^"]*\bhdtitle\b[^"]*"[^>]*>([\s\S]*?)<\/div>|<div\b[^>]*class="[^"]*\btit\b[^"]*"[^>]*>\s*<a\b[^>]*href="(https:\/\/socialbeta\.com\/(?:campaign|article)\/\d+)"[^>]*>([\s\S]*?)<\/a>|<div\b[^>]*class="[^"]*\bdate\b[^"]*"[^>]*>([\s\S]*?)<\/div>/gi;
+  let headerDate = null;
+  let pending = null;
+  let pendingFallback = null;
+  const finalize = () => {
+    if (pending && !pending.publishedAt) pending.publishedAt = pendingFallback;
+  };
+  let match;
+  while ((match = tokenPattern.exec(String(html || ""))) !== null) {
+    if (match[1] !== undefined) {
+      const parsed = parseSocialBetaHeaderDate(match[1], now);
+      if (parsed) headerDate = parsed;
+    } else if (match[2]) {
+      finalize();
+      const url = match[2];
+      const title = cleanTitle(match[3]);
+      if (!title || title.length < TITLE_MIN_LENGTH || seen.has(url)) {
+        pending = null;
+        pendingFallback = null;
+        continue;
+      }
+      seen.add(url);
+      pending = { title, url, publishedAt: null, sourceName: "SocialBeta", sourceKey: "socialbeta" };
+      pendingFallback = headerDate;
+      items.push(pending);
+      if (items.length >= MAX_ITEMS_PER_SOURCE) break;
+    } else if (pending && !pending.publishedAt) {
+      const parsed = parseRelativeDate(cleanTitle(match[4]), now);
+      if (parsed) pending.publishedAt = parsed;
+    }
+  }
+  finalize();
+  for (const item of items) if (!item.publishedAt) item.publishedAt = null;
+  return items;
+}
+
+export function parseAdquanList(html, { now = new Date() } = {}) {
+  const items = [];
+  const seen = new Set();
+  const segments = String(html || "")
+    .split(/<div\b[^>]*class="[^"]*\barticle_1\b[^"]*"[^>]*>/i)
+    .slice(1);
+  for (const rawSegment of segments) {
+    const segment = rawSegment.slice(0, 4000);
+    const link = segment.match(/href="(https:\/\/www\.adquan\.com\/article\/\d+)"/i);
+    if (!link) continue;
+    const p2 = segment.match(/<p\b[^>]*class="[^"]*\barticle_2_p\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+    const fu = segment.match(
+      /<div\b[^>]*class="[^"]*\barticle_1_fu\b[^"]*"[^>]*>\s*<p\b[^>]*>([\s\S]*?)<\/p>\s*<p\b[^>]*>([\s\S]*?)<\/p>/i
+    );
+    const title = cleanTitle((p2 && p2[1]) || (fu && fu[1]) || "");
+    const dateText = fu ? cleanTitle(fu[2]) : "";
+    pushItem(items, seen, {
+      title,
+      url: link[1],
+      publishedAt: parseRelativeDate(dateText, now),
+      sourceName: "广告门",
+      sourceKey: "adquan",
+    });
+    if (items.length >= MAX_ITEMS_PER_SOURCE) break;
+  }
+  return items;
+}
+
+export function parseMeihuaList(html, { now = new Date() } = {}) {
+  const source = String(html || "");
+  const start = source.indexOf("__NEXT_DATA__");
+  if (start === -1) return [];
+  const eq = source.indexOf("=", start);
+  if (eq === -1) return [];
+  let end = source.indexOf(";__NEXT_LOADED_PAGES__", eq);
+  if (end === -1) end = source.indexOf("</script>", eq);
+  if (end === -1) return [];
+
+  let data;
+  try {
+    data = JSON.parse(source.slice(eq + 1, end).trim());
+  } catch {
+    return [];
+  }
+
+  const home = data?.props?.initialMobxState?.homeStore;
+  const lists = [home?.shotsData?.list, home?.latestCompositionList].filter(Array.isArray);
+  const items = [];
+  const seen = new Set();
+  for (const list of lists) {
+    for (const entry of list) {
+      const id = entry?.compositionId;
+      const title = cleanTitle(entry?.title);
+      if (!id || !title) continue;
+      const rawDate =
+        entry.gmtPublishStr ||
+        (typeof entry.gmtPublish === "number"
+          ? new Date(entry.gmtPublish + 8 * 3600000).toISOString().slice(0, 10)
+          : "");
+      pushItem(items, seen, {
+        title,
+        url: `https://www.meihua.info/shots/${id}`,
+        publishedAt: parseRelativeDate(rawDate, now),
+        sourceName: "梅花网",
+        sourceKey: "meihua",
+      });
+    }
+  }
+  items.sort((a, b) => {
+    if (a.publishedAt && b.publishedAt) return a.publishedAt < b.publishedAt ? 1 : -1;
+    if (a.publishedAt) return -1;
+    if (b.publishedAt) return 1;
+    return 0;
+  });
+  return items.slice(0, MAX_ITEMS_PER_SOURCE);
+}
+
+export const SOURCES = [
+  {
+    key: "digitaling",
+    name: "数英",
+    url: "https://www.digitaling.com/articles",
+    baseUrl: "https://www.digitaling.com",
+    parse: parseDigitalingList,
+  },
+  {
+    key: "adquan",
+    name: "广告门",
+    url: "https://www.adquan.com/",
+    baseUrl: "https://www.adquan.com",
+    parse: parseAdquanList,
+  },
+  {
+    key: "socialbeta",
+    name: "SocialBeta",
+    url: "https://socialbeta.com/",
+    baseUrl: "https://socialbeta.com",
+    parse: parseSocialBetaList,
+  },
+  {
+    key: "meihua",
+    name: "梅花网",
+    url: "https://www.meihua.info/",
+    baseUrl: "https://www.meihua.info",
+    parse: parseMeihuaList,
+  },
+];
+
 export async function fetchSource(source, options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
-  const now = options.now || new Date();
+  const now = options.now instanceof Date ? options.now : new Date();
   const timeoutMs = options.timeoutMs || FETCH_TIMEOUT_MS;
   const startedAt = Date.now();
   const controller = new AbortController();
@@ -169,7 +239,7 @@ export async function fetchSource(source, options = {}) {
     const html = await response.text();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-    const items = parseListPage(html, source, { now });
+    const items = source.parse(html, { now });
     const ok = items.length > 0;
 
     return {
