@@ -494,6 +494,7 @@ function TierBar({ results }) {
 
 function PotentialBrandRow({ item, onCheckBrand, outcome = null, index = 0 }) {
   const tone = POTENTIAL_TONE[item.tier] || "tone-mut";
+  const why = item.whyFit || item.whyNow;
   return (
     <article className={`lead-row ${tone}`} style={{ animationDelay: `${Math.min(index, 6) * 30}ms` }}>
       <div className="lead-head">
@@ -512,7 +513,7 @@ function PotentialBrandRow({ item, onCheckBrand, outcome = null, index = 0 }) {
           </button>
         </div>
       </div>
-      {item.whyNow && <p className="lead-why">{item.whyNow}</p>}
+      {why && <p className="lead-why">{why}</p>}
       {item.angle && (
         <p className="lead-angle">
           <span>切入</span>
@@ -539,7 +540,8 @@ function PotentialBrandRow({ item, onCheckBrand, outcome = null, index = 0 }) {
   );
 }
 
-function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
+function PotentialResult({ data, onCheckBrand, outcomes = {}, mode = "potential" }) {
+  const isIp = mode === "ip";
   const results = data.results || [];
   const main = results.filter((item) => item.tier !== "暂缓");
   const paused = results.filter((item) => item.tier === "暂缓");
@@ -568,12 +570,12 @@ function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
           </div>
           <div>
             <span className="stat-num">{main.length}</span>
-            <span className="stat-label">候选品牌</span>
+            <span className="stat-label">{isIp ? "匹配品牌" : "候选品牌"}</span>
           </div>
         </div>
         <div className="summary-side">
           <TierBar results={results} />
-          <span className="meta-time">扫描时间：{formatUtc8(data.generatedAt)}</span>
+          <span className="meta-time">{isIp ? "匹配时间" : "扫描时间"}：{formatUtc8(data.generatedAt)}</span>
         </div>
       </section>
 
@@ -582,7 +584,11 @@ function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
         <SourceStatusList sourceStatus={data.sourceStatus} />
       </div>
 
-      {main.length === 0 && <p className="empty-line empty-block">这次没有筛出优先联系或观察的品牌。</p>}
+      {main.length === 0 && (
+        <p className="empty-line empty-block">
+          {isIp ? "这次没有匹配到值得联系的品牌。" : "这次没有筛出优先联系或观察的品牌。"}
+        </p>
+      )}
 
       {main.length > 0 && (
         <div className="lead-list">
@@ -602,7 +608,7 @@ function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
         <details className="paused-group">
           <summary>
             <ChevronRightIcon />
-            另有 {paused.length} 个暂缓（非品牌方或无近期动作）
+            {isIp ? `另有 ${paused.length} 个暂缓（不匹配或证据不足）` : `另有 ${paused.length} 个暂缓（非品牌方或无近期动作）`}
           </summary>
           <div className="lead-list">
             {paused.map((item, index) => (
@@ -724,19 +730,24 @@ function AccessModal({ value, onChange, onSubmit, error }) {
   );
 }
 
-function PotentialScanning({ onCancel }) {
+function PotentialScanning({
+  onCancel,
+  eyebrow = "品牌雷达",
+  title = "正在扫描最新品牌动态",
+  steps = ["抓取最新动态", "筛选候选品牌", "评估赞助意向"],
+}) {
   return (
     <section className="scan-view">
       <div className="scan-progress" aria-hidden="true">
         <span />
       </div>
-      <span className="eyebrow">品牌雷达</span>
-      <h2>正在扫描最新品牌动态</h2>
+      <span className="eyebrow">{eyebrow}</span>
+      <h2>{title}</h2>
       <ol className="scan-steps">
-        {["抓取最新动态", "筛选候选品牌", "评估赞助意向"].map((step, index) => (
+        {steps.map((step, index) => (
           <li key={step}>
             {step}
-            {index < 2 && <ArrowRightIcon size={12} />}
+            {index < steps.length - 1 && <ArrowRightIcon size={12} />}
           </li>
         ))}
       </ol>
@@ -763,6 +774,8 @@ export default function App() {
   const [brandInput, setBrandInput] = useState("");
   const [brandResult, setBrandResult] = useState({ status: "idle" });
   const [potential, setPotential] = useState({ status: "idle" });
+  const [ipInput, setIpInput] = useState("");
+  const [ipResult, setIpResult] = useState({ status: "idle" });
   const [copyNotice, setCopyNotice] = useState("");
   const [pwaHint, setPwaHint] = useState(
     () => !isStandaloneMode() && readStorage(PWA_HINT_KEY, false) !== true
@@ -772,6 +785,7 @@ export default function App() {
   const authAttempted = useRef(false);
   const brandReq = useRef(null);
   const potentialReq = useRef(null);
+  const ipReq = useRef(null);
   const homeSearchRef = useRef(null);
   const brandSearchRef = useRef(null);
 
@@ -876,6 +890,51 @@ export default function App() {
     if (potentialReq.current) potentialReq.current.abort();
   };
 
+  const runIp = async () => {
+    const ip = String(ipInput).trim().slice(0, 600);
+    if (ip.length < 2 || ipResult.status === "loading") return;
+    setView("ip");
+    const request = createRequest(58000);
+    ipReq.current = request;
+    setIpResult({ status: "loading", ip });
+    try {
+      const data = await apiPost("/api/ip-brands", { ip }, request.signal);
+      setIpResult({ status: "done", ip, data });
+    } catch (error) {
+      if (error.code === "cancelled") {
+        if (request.timedOut()) setIpResult({ status: "error", ip, error: ERROR_HINTS.timeout });
+        else {
+          setIpResult({ status: "idle" });
+          setView("home");
+        }
+      } else if (error.status === 401) {
+        pendingRetry.current = "ip";
+        setGateError(authAttempted.current ? "访问码不正确，请再试一次。" : "");
+        setNeedAccess(true);
+        setIpResult({ status: "error", ip, error: ERROR_HINTS.unauthorized });
+      } else {
+        setIpResult({ status: "error", ip, error: describeError(error) });
+      }
+    } finally {
+      request.dispose();
+      ipReq.current = null;
+    }
+  };
+
+  const cancelIp = () => {
+    if (ipReq.current) ipReq.current.abort();
+  };
+
+  const openIp = () => {
+    const ip = String(ipInput).trim().slice(0, 600);
+    if (ip.length < 2 || ipResult.status === "loading") return;
+    if (ipResult.status === "done" && ipResult.ip === ip) {
+      setView("ip");
+      return;
+    }
+    runIp();
+  };
+
   const copyInline = async (text) => {
     if (!text) return;
     if (window.getSelection?.().toString()) return;
@@ -933,6 +992,7 @@ export default function App() {
     pendingRetry.current = null;
     if (retry === "brand") checkBrand(brandResult.brand || brandInput);
     else if (retry === "potential") runPotential();
+    else if (retry === "ip") runIp();
   };
 
   const goHome = () => setView("home");
@@ -1054,6 +1114,38 @@ export default function App() {
                   <ArrowRightIcon />
                 </button>
               </div>
+
+              <form
+                className="home-ip"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  openIp();
+                }}
+              >
+                <div className="secondary-copy">
+                  <span className="secondary-label">IP 找品牌</span>
+                  <p>写下你的 IP（类型、受众、时间、想找的合作形式），从近期有营销动作的品牌里挑出可能有意向的。</p>
+                  <textarea
+                    className="ip-input"
+                    value={ipInput}
+                    onChange={(event) => setIpInput(event.target.value)}
+                    placeholder="例：9 月杭州城市青年骑行节，约 3000 人，18–30 岁，想找冠名和现场展位"
+                    rows={2}
+                    maxLength={600}
+                    aria-label="IP 描述"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="btn-secondary ip-submit"
+                  disabled={ipInput.trim().length < 2}
+                >
+                  {ipResult.status === "done" && ipResult.ip === ipInput.trim().slice(0, 600)
+                    ? "查看上次匹配"
+                    : "匹配品牌"}
+                  <ArrowRightIcon />
+                </button>
+              </form>
             </section>
 
             <aside className="home-aside">
@@ -1086,6 +1178,10 @@ export default function App() {
                   <span>品牌雷达</span>
                   <b>数英 · 广告门 · SocialBeta · 梅花网</b>
                 </li>
+                <li>
+                  <span>IP 找品牌</span>
+                  <b>数英 · 广告门 · SocialBeta · 梅花网</b>
+                </li>
               </ul>
             </aside>
           </main>
@@ -1099,6 +1195,8 @@ export default function App() {
   const isBrandError = view === "brand" && brandResult.status === "error";
   const isPotentialLoading = view === "potential" && potential.status === "loading";
   const isPotentialError = view === "potential" && potential.status === "error";
+  const isIpLoading = view === "ip" && ipResult.status === "loading";
+  const isIpError = view === "ip" && ipResult.status === "error";
 
   return (
     <>
@@ -1109,7 +1207,9 @@ export default function App() {
               <img src="/logo-light.svg" alt="" />
               <span>赞助情报分析</span>
             </button>
-            <span className="topbar-context">{view === "potential" ? "品牌雷达" : "查品牌"}</span>
+            <span className="topbar-context">
+              {view === "potential" ? "品牌雷达" : view === "ip" ? "IP 找品牌" : "查品牌"}
+            </span>
             {view === "brand" ? (
               <form
                 className="topbar-search"
@@ -1131,7 +1231,7 @@ export default function App() {
                   {isBrandLoading ? "查询中…" : "查询"}
                 </button>
               </form>
-            ) : (
+            ) : view === "potential" ? (
               <button
                 type="button"
                 className="btn-secondary btn-sm topbar-rescan"
@@ -1139,6 +1239,15 @@ export default function App() {
                 disabled={isPotentialLoading}
               >
                 {isPotentialLoading ? "扫描中…" : "重新扫描"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-secondary btn-sm topbar-rescan"
+                onClick={runIp}
+                disabled={isIpLoading}
+              >
+                {isIpLoading ? "匹配中…" : "重新匹配"}
               </button>
             )}
             <button type="button" className="topbar-home" onClick={goHome}>
@@ -1195,6 +1304,25 @@ export default function App() {
                   onCheckBrand={checkBrand}
                   outcomes={outcomes}
                 />
+              )}
+            </>
+          )}
+
+          {view === "ip" && (
+            <>
+              {isIpLoading && (
+                <PotentialScanning
+                  onCancel={cancelIp}
+                  eyebrow="IP 找品牌"
+                  title="正在为这个 IP 匹配品牌"
+                  steps={["抓取最新动态", "整理候选品牌", "评估匹配与意向"]}
+                />
+              )}
+              {isIpError && (
+                <ErrorState message={ipResult.error} onRetry={runIp} retryLabel="重新匹配" />
+              )}
+              {ipResult.status === "done" && (
+                <PotentialResult data={ipResult.data} onCheckBrand={checkBrand} outcomes={outcomes} mode="ip" />
               )}
             </>
           )}
