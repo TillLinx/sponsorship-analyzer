@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { buildBrandShareText, buildPotentialShareText, formatUtc8 } from "./src/shareText.js";
 
 const ACCESS_KEY = "sponsorship-analyzer:access-code";
 const RECENT_KEY = "sponsorship-analyzer:recent-brands";
@@ -119,6 +118,16 @@ function describeError(error) {
   return ERROR_HINTS[error?.code] || error?.message || "请求失败，请重试。";
 }
 
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatUtc8(iso) {
+  const date = iso ? new Date(iso) : new Date();
+  const shifted = new Date(date.getTime() + 8 * 3600 * 1000);
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())} ${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())} (UTC+8)`;
+}
+
 function safeHref(url) {
   return /^https?:\/\//i.test(String(url || "")) ? String(url) : "#";
 }
@@ -185,7 +194,7 @@ function ScoreScale({ value, tone }) {
   );
 }
 
-function Verdict({ result, checkedAt, tone, onCopyCard, cardCopied }) {
+function Verdict({ result, checkedAt, tone }) {
   const insufficient = result.desireLevel === "不足";
   const numeric = Number(result.desireScore);
   const hasScore = !insufficient && Number.isFinite(numeric);
@@ -213,16 +222,7 @@ function Verdict({ result, checkedAt, tone, onCopyCard, cardCopied }) {
           {hasScore && <ScoreScale value={value} tone={tone} />}
         </div>
       </div>
-      <div className="verdict-foot">
-        <p className="verdict-note">按近 90 天公开营销动作打分；证据不足时不出分。</p>
-        <button
-          type="button"
-          className={`copy-btn ${cardCopied ? "is-copied" : ""}`}
-          onClick={onCopyCard}
-        >
-          {cardCopied ? "已复制" : "复制研判卡"}
-        </button>
-      </div>
+      <p className="verdict-note">按近 90 天公开营销动作打分；证据不足时不出分。</p>
     </section>
   );
 }
@@ -321,18 +321,9 @@ function EvidenceList({ items }) {
   );
 }
 
-function BrandResult({ data, onCopy, copiedKey, outcome, onOutcome }) {
+function BrandResult({ data, outcome, onOutcome }) {
   const result = data.result;
   const tone = LEVEL_TONE[result.desireLevel] || "tone-mut";
-  const outreachKey = (key) => `${result.brand}:${key}`;
-  const approachKey = `${result.brand}:approach`;
-  const allKey = `${result.brand}:all`;
-  const cardKey = `${result.brand}:card`;
-  const outreachText = result.outreach
-    ? OUTREACH_ITEMS.filter(([key]) => result.outreach[key])
-        .map(([key, label]) => `${label}：\n${result.outreach[key]}`)
-        .join("\n\n")
-    : "";
   return (
     <>
       {data.degraded && (
@@ -342,13 +333,7 @@ function BrandResult({ data, onCopy, copiedKey, outcome, onOutcome }) {
       )}
       <div className="brand-layout">
         <div className="main-col">
-          <Verdict
-            result={result}
-            checkedAt={data.checkedAt}
-            tone={tone}
-            onCopyCard={() => onCopy(buildBrandShareText(data), cardKey)}
-            cardCopied={copiedKey === cardKey}
-          />
+          <Verdict result={result} checkedAt={data.checkedAt} tone={tone} />
 
           <section className="block">
             <h3 className="block-title">近期动作与信号</h3>
@@ -365,13 +350,6 @@ function BrandResult({ data, onCopy, copiedKey, outcome, onOutcome }) {
               <div className="approach">
                 <div className="approach-head">
                   <h3 className="block-title">切入角度</h3>
-                  <button
-                    type="button"
-                    className={`copy-btn ${copiedKey === approachKey ? "is-copied" : ""}`}
-                    onClick={() => onCopy(result.approach, approachKey)}
-                  >
-                    {copiedKey === approachKey ? "已复制" : "复制"}
-                  </button>
                 </div>
                 <p>{result.approach}</p>
               </div>
@@ -382,26 +360,12 @@ function BrandResult({ data, onCopy, copiedKey, outcome, onOutcome }) {
             <section className="block">
               <div className="block-head">
                 <h3 className="block-title">开场话术</h3>
-                <button
-                  type="button"
-                  className={`copy-btn ${copiedKey === allKey ? "is-copied" : ""}`}
-                  onClick={() => onCopy(outreachText, allKey)}
-                >
-                  {copiedKey === allKey ? "已复制全部" : "复制全部"}
-                </button>
               </div>
               <div className="outreach-list">
                 {OUTREACH_ITEMS.filter(([key]) => result.outreach[key]).map(([key, label]) => (
                   <div className="outreach-row" key={key}>
                     <div className="outreach-head">
                       <h4>{label}</h4>
-                      <button
-                        type="button"
-                        className={`copy-btn ${copiedKey === outreachKey(key) ? "is-copied" : ""}`}
-                        onClick={() => onCopy(result.outreach[key], outreachKey(key))}
-                      >
-                        {copiedKey === outreachKey(key) ? "已复制" : "复制"}
-                      </button>
                     </div>
                     <p>{result.outreach[key]}</p>
                   </div>
@@ -530,12 +494,11 @@ function PotentialBrandRow({ item, onCheckBrand, outcome = null, index = 0 }) {
   );
 }
 
-function PotentialResult({ data, onCheckBrand, outcomes = {}, onCopy, copiedKey }) {
+function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
   const results = data.results || [];
   const main = results.filter((item) => item.tier !== "暂缓");
   const paused = results.filter((item) => item.tier === "暂缓");
   const outcomeFor = (brand) => outcomes[String(brand || "").trim().toLowerCase()] || null;
-  const listKey = "potential:list";
   return (
     <div className="potential">
       {data.degraded && (
@@ -565,16 +528,7 @@ function PotentialResult({ data, onCheckBrand, outcomes = {}, onCopy, copiedKey 
         </div>
         <div className="summary-side">
           <TierBar results={results} />
-          <div className="summary-foot">
-            <span className="meta-time">扫描时点：{formatUtc8(data.generatedAt)}</span>
-            <button
-              type="button"
-              className={`copy-btn ${copiedKey === listKey ? "is-copied" : ""}`}
-              onClick={() => onCopy(buildPotentialShareText(data), listKey)}
-            >
-              {copiedKey === listKey ? "已复制" : "复制名单"}
-            </button>
-          </div>
+          <span className="meta-time">扫描时点：{formatUtc8(data.generatedAt)}</span>
         </div>
       </section>
 
@@ -745,7 +699,6 @@ export default function App() {
   const [needAccess, setNeedAccess] = useState(false);
   const [gateError, setGateError] = useState("");
   const [accessInput, setAccessInput] = useState("");
-  const [copiedKey, setCopiedKey] = useState("");
   const [recentBrands, setRecentBrands] = useState(loadRecentBrands);
   const [outcomes, setOutcomes] = useState(loadOutcomes);
   const [brandInput, setBrandInput] = useState("");
@@ -851,29 +804,6 @@ export default function App() {
 
   const cancelPotential = () => {
     if (potentialReq.current) potentialReq.current.abort();
-  };
-
-  const copyText = async (text, key) => {
-    if (!text) return;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const textarea = document.createElement("textarea");
-        textarea.value = text;
-        textarea.setAttribute("readonly", "");
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textarea);
-      }
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey((current) => (current === key ? "" : current)), 1600);
-    } catch {
-      setCopiedKey("");
-    }
   };
 
   const recordOutcome = (brand, status, result) => {
@@ -1147,8 +1077,6 @@ export default function App() {
               {brandResult.status === "done" && (
                 <BrandResult
                   data={brandResult.data}
-                  onCopy={copyText}
-                  copiedKey={copiedKey}
                   outcome={outcomes[String(brandResult.brand || "").trim().toLowerCase()]}
                   onOutcome={(status) => recordOutcome(brandResult.brand, status, brandResult.data.result)}
                 />
@@ -1167,8 +1095,6 @@ export default function App() {
                   data={potential.data}
                   onCheckBrand={checkBrand}
                   outcomes={outcomes}
-                  onCopy={copyText}
-                  copiedKey={copiedKey}
                 />
               )}
             </>

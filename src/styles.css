@@ -746,15 +746,6 @@ p {
   margin-bottom: 16px;
 }
 
-.verdict-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 20px;
-}
-
 .verdict-main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 260px;
@@ -921,6 +912,7 @@ p {
 }
 
 .verdict-note {
+  margin-top: 20px;
   max-width: 46em;
   font-size: 12px;
   line-height: 1.65;
@@ -1097,31 +1089,6 @@ p {
   line-height: 1.75;
   white-space: pre-wrap;
   color: var(--ink);
-}
-
-.copy-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 4px;
-  border: 1px solid var(--line-2);
-  background: transparent;
-  color: var(--ink-2);
-  font-size: 12px;
-  font-weight: 500;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.copy-btn:hover {
-  border-color: var(--mut);
-  color: var(--ink);
-}
-
-.copy-btn.is-copied {
-  border-color: var(--green-line);
-  color: var(--green);
-  background: var(--green-soft);
 }
 
 /* ============ rail ============ */
@@ -1325,14 +1292,6 @@ p {
   display: grid;
   gap: 8px;
   justify-items: end;
-}
-
-.summary-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 12px;
 }
 
 .tier-summary {
@@ -1930,11 +1889,6 @@ p {
     height: 34px;
   }
 
-  .copy-btn {
-    height: 34px;
-    padding: 0 12px;
-  }
-
   .lead-cta {
     padding: 8px 0;
   }
@@ -2088,7 +2042,6 @@ p {
     opacity: 0.6;
   }
 
-  .copy-btn,
   .outcome-btn,
   .paused-group summary,
   .paused-group summary svg,
