@@ -591,14 +591,6 @@ p {
   text-align: right;
 }
 
-.foot {
-  border-top: 1px solid var(--line);
-  padding: 16px 0;
-  font-size: 12px;
-  color: var(--mut);
-  text-align: center;
-}
-
 /* ============ workspace ============ */
 
 .wb-main {
@@ -1881,11 +1873,45 @@ p {
 
   .topbar-inner {
     height: auto;
-    min-height: 52px;
+    min-height: 48px;
     flex-wrap: wrap;
-    gap: 8px 12px;
-    padding-top: 8px;
-    padding-bottom: 8px;
+    gap: 6px 12px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .brand-button {
+    min-height: 36px;
+  }
+
+  .topbar-home {
+    padding: 8px 0;
+  }
+
+  .topbar-search {
+    height: 34px;
+  }
+
+  .try-chip {
+    padding: 8px 12px;
+  }
+
+  .copy-btn {
+    height: 34px;
+    padding: 0 12px;
+  }
+
+  .lead-cta {
+    padding: 8px 0;
+  }
+
+  .signal-meta a {
+    padding: 8px 2px;
+    margin: -8px -2px;
+  }
+
+  .paused-group summary {
+    padding: 10px 12px;
   }
 
   .brand-button span {

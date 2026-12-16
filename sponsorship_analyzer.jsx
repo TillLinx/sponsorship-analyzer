@@ -190,9 +190,7 @@ function Verdict({ result, checkedAt, tone }) {
           {hasScore && <ScoreScale value={value} tone={tone} />}
         </div>
       </div>
-      <p className="verdict-note">
-        评分由公开营销动作推断，是赞助意愿的代理信号，不代表品牌已确认赞助预算；证据不足时不出分。
-      </p>
+      <p className="verdict-note">按近 90 天公开营销动作打分；证据不足时不出分。</p>
     </section>
   );
 }
@@ -271,7 +269,7 @@ function FactsList({ result }) {
 
 function EvidenceList({ items }) {
   if (!items || items.length === 0) {
-    return <p className="rail-note">媒体站内没有检索到相关条目。</p>;
+    return <p className="rail-note">没有检索到相关条目。</p>;
   }
   return (
     <ul className="evidence-list">
@@ -305,7 +303,7 @@ function BrandResult({ data, onCopy, copiedKey, outcome, onOutcome }) {
     <>
       {data.degraded && (
         <div className="banner banner-danger">
-          站内检索来源全部不可用：本次判断只依赖联网搜索，证据较弱。
+          检索来源全部不可用：本次判断只依赖联网搜索。
         </div>
       )}
       <div className="brand-layout">
@@ -380,12 +378,11 @@ function BrandResult({ data, onCopy, copiedKey, outcome, onOutcome }) {
               <span>{Array.isArray(data.evidence) ? data.evidence.length : 0}</span>
             </h4>
             <EvidenceList items={data.evidence} />
-            <p className="rail-note">证据只来自公开检索；查不到不等于没有。</p>
           </section>
 
           <section className="rail-block">
             <h3 className="rail-title">跟进记录</h3>
-            <p className="rail-note rail-note-top">只保存在本机浏览器，用来对照判断与结果。</p>
+            <p className="rail-note rail-note-top">保存在本机浏览器。</p>
             <div className="outcome-grid">
               {OUTCOME_OPTIONS.map(([key, label]) => {
                 const active = outcome?.status === key;
@@ -498,7 +495,7 @@ function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
   return (
     <div className="potential">
       {data.degraded && (
-        <div className="banner banner-danger">来源异常：四个来源都没有解析到条目。这不代表没有机会，请稍后重试。</div>
+        <div className="banner banner-danger">来源异常：四个来源都没有解析到条目，请稍后重试。</div>
       )}
       {data.reviewSource !== "model" && (
         <div className="banner banner-info">{REVIEW_SOURCE_HINT[data.reviewSource] || "品牌整理没有完整执行。"}</div>
@@ -619,7 +616,7 @@ function BrandSkeleton() {
 function ErrorState({ message, onRetry, retryLabel = "重新查询" }) {
   return (
     <section className="state-block">
-      <h2>没有成功</h2>
+      <h2>查询未完成</h2>
       <p>{message}</p>
       <button type="button" className="btn-primary" onClick={onRetry}>
         {retryLabel}
@@ -899,7 +896,7 @@ export default function App() {
                 <br />
                 <span className="h1-line">现在想不想花钱赞助？</span>
               </h1>
-              <p className="home-sub">输入品牌名，联网检索最近 90 天的公开动作，从公开营销活跃度推断它的赞助意愿，给出切入角度和开场话术。</p>
+              <p className="home-sub">输入品牌名，查它最近 90 天的公开营销动作，拿到赞助意愿、切入角度和开场话术。</p>
               <form
                 className="hero-search"
                 onSubmit={(event) => {
@@ -978,7 +975,7 @@ export default function App() {
               <dl className="aside-list">
                 <div>
                   <dt>意愿评分</dt>
-                  <dd>1–10 分，由公开营销动作推断；证据不足时不出分</dd>
+                  <dd>1–10 分，按近 90 天公开营销动作打分；证据不足时不出分</dd>
                 </div>
                 <div>
                   <dt>近期信号</dt>
@@ -1006,10 +1003,6 @@ export default function App() {
               </ul>
             </aside>
           </main>
-
-          <footer className="foot">
-            <div className="container">事实来自营销媒体与公开检索 · 模型只做整理与判断，不补造事实 · 查不到不等于没有</div>
-          </footer>
         </div>
         {modal}
       </>
@@ -1114,10 +1107,6 @@ export default function App() {
             </>
           )}
         </main>
-
-        <footer className="foot">
-          <div className="container">事实来自营销媒体与公开检索 · 模型只做整理与判断，不补造事实 · 查不到不等于没有</div>
-        </footer>
       </div>
       {modal}
     </>
