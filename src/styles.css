@@ -272,8 +272,9 @@ p {
 }
 
 .topbar-search:focus-within {
-  border-color: var(--mut);
-  box-shadow: 0 0 0 3px rgba(139, 148, 158, 0.18);
+  border-color: rgba(139, 148, 158, 0.5);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 3px rgba(139, 148, 158, 0.1);
 }
 
 .topbar-search input {
@@ -363,8 +364,9 @@ p {
 }
 
 .hero-search:focus-within {
-  border-color: var(--mut);
-  box-shadow: 0 0 0 3px rgba(139, 148, 158, 0.18);
+  border-color: rgba(139, 148, 158, 0.5);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 3px rgba(139, 148, 158, 0.1);
 }
 
 .hero-search input {
@@ -423,7 +425,11 @@ p {
 }
 
 .try-chip {
-  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
   border-radius: 4px;
   border: 1px solid var(--line);
   background: transparent;
@@ -732,9 +738,10 @@ p {
 
 .verdict-foot {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin-top: 20px;
 }
 
@@ -1828,8 +1835,9 @@ p {
 }
 
 .gate-modal input:focus {
-  border-color: var(--mut);
-  box-shadow: 0 0 0 3px rgba(139, 148, 158, 0.18);
+  border-color: rgba(139, 148, 158, 0.5);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 3px rgba(139, 148, 158, 0.1);
 }
 
 .gate-modal .btn-primary {
@@ -1910,11 +1918,6 @@ p {
   .copy-btn {
     height: 34px;
     padding: 0 12px;
-  }
-
-  .verdict-foot {
-    flex-wrap: wrap;
-    gap: 8px 16px;
   }
 
   .lead-cta {
