@@ -5,8 +5,10 @@ import {
   brandIntentPrompt,
   normalizeBrandIntent,
   parseDigitalingSearch,
+  parseGoogleNewsRss,
   parseRelativeDate,
   parseSocialBetaSearch,
+  resolveGoogleNewsLink,
   searchBrandEvidence,
   titleMatchesContent,
 } from "./brandIntentCore.js";
@@ -83,6 +85,81 @@ test("searchBrandEvidence isolates source failures", async () => {
   assert.equal(result.sourceStatus.find((status) => status.key === "socialbeta").ok, true);
   assert.equal(result.sourceStatus.find((status) => status.key === "digitaling").ok, false);
   assert.match(result.sourceStatus.find((status) => status.key === "digitaling").error, /403/);
+});
+
+test("parseGoogleNewsRss keeps recent items, strips the source suffix and drops stale or future entries", () => {
+  const xml = `<rss><channel>
+    <item><title>瑞幸推出新联名 - 界面新闻</title><link>https://news.google.com/rss/articles/AAA?oc=5</link><pubDate>Mon, 14 Dec 2026 02:00:00 GMT</pubDate><source url="https://www.jiemian.com">界面新闻</source></item>
+    <item><title>旧闻标题 - 某媒体</title><link>https://news.google.com/rss/articles/BBB?oc=5</link><pubDate>Wed, 01 Jul 2026 07:00:00 GMT</pubDate><source url="https://x.com">某媒体</source></item>
+    <item><title>未来条目 - 某媒体</title><link>https://news.google.com/rss/articles/CCC?oc=5</link><pubDate>Thu, 31 Dec 2026 07:00:00 GMT</pubDate><source url="https://x.com">某媒体</source></item>
+  </channel></rss>`;
+  const items = parseGoogleNewsRss(xml, { now: NOW });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, "瑞幸推出新联名");
+  assert.equal(items[0].sourceName, "界面新闻");
+  assert.equal(items[0].publishedAt, "2026-12-14");
+  assert.equal(items[0].sourceKey, "googlenews");
+});
+
+test("resolveGoogleNewsLink reads the signature and decodes the original URL", async () => {
+  const calls = [];
+  const decoded = `["wrb.fr","Fbv4je","[\\"garturlres\\",\\"https://example.com/news/1?x=1\\u0026y=2\\",1]"]`;
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.includes("/rss/articles/")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<html data-n-a-sg="SIG123" data-n-a-ts="1700000000"></html>`,
+      };
+    }
+    return { ok: true, status: 200, text: async () => decoded };
+  };
+  const url = await resolveGoogleNewsLink("https://news.google.com/rss/articles/ABC123?oc=5", { fetchImpl });
+  assert.equal(url, "https://example.com/news/1?x=1&y=2");
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /batchexecute/);
+});
+
+test("searchBrandEvidence merges Google news items and reports the source", async () => {
+  const rss = `<rss><channel>
+    <item><title>瑞幸推出新联名 - 界面新闻</title><link>https://news.google.com/rss/articles/AAA?oc=5</link><pubDate>Mon, 14 Dec 2026 02:00:00 GMT</pubDate><source url="https://www.jiemian.com">界面新闻</source></item>
+  </channel></rss>`;
+  const fetchImpl = async (url) => {
+    if (url.includes("socialbeta.com/search")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          `<li><div class="tit"><a href="https://socialbeta.com/campaign/1">瑞幸新款上市</a></div><div class="date">今天</div></li>`,
+      };
+    }
+    if (url.includes("digitaling.com/search")) throw new Error("HTTP 403");
+    if (url.includes("news.google.com/rss/search")) {
+      return { ok: true, status: 200, text: async () => rss };
+    }
+    if (url.includes("/rss/articles/")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<html data-n-a-sg="SIG" data-n-a-ts="1700000000"></html>`,
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => `[\\"garturlres\\",\\"https://www.jiemian.com/article/1.html\\",1]`,
+    };
+  };
+  const result = await searchBrandEvidence("瑞幸", { fetchImpl, now: NOW });
+  const googleItem = result.items.find((item) => item.sourceKey === "googlenews");
+  assert.equal(googleItem.url, "https://www.jiemian.com/article/1.html");
+  assert.equal(googleItem.title, "瑞幸推出新联名");
+  assert.equal(googleItem.sourceName, "界面新闻");
+  const googleStatus = result.sourceStatus.find((status) => status.key === "googlenews");
+  assert.equal(googleStatus.ok, true);
+  assert.equal(googleStatus.itemCount, 1);
+  assert.equal(result.sourceStatus.length, 3);
 });
 
 test("brandIntentPrompt embeds brand, evidence and no-fabrication rules", () => {
@@ -257,11 +334,43 @@ test("normalizeBrandIntent caps the score by the number of cited basis signals",
   assert.equal(invalid.desireScore, 10);
 });
 
+test("normalizeBrandIntent keeps recruiting signals and caps a recruit-only basis at 6", () => {
+  const recruitOnly = normalizeBrandIntent(
+    {
+      desireScore: 9,
+      scoreBasis: [1],
+      signals: [
+        { type: "招聘", content: "在招品牌投放总监，负责跨界合作", date: "2026-12-10", url: "https://example.com/job" },
+      ],
+    },
+    { brand: "A", now: NOW }
+  );
+  assert.equal(recruitOnly.signals[0].type, "招聘");
+  assert.equal(recruitOnly.desireScore, 6);
+  assert.equal(recruitOnly.desireLevel, "中");
+
+  const mixed = normalizeBrandIntent(
+    {
+      desireScore: 10,
+      scoreBasis: [1, 2, 3],
+      signals: [
+        { type: "联名", content: "瑞幸联名上线", date: "2026-12-10", url: "https://example.com/1" },
+        { type: "招聘", content: "在招品牌投放总监", date: "2026-12-11", url: "https://example.com/2" },
+        { type: "招聘", content: "在招跨界合作经理", date: "2026-12-12", url: "https://example.com/3" },
+      ],
+    },
+    { brand: "B", now: NOW }
+  );
+  assert.equal(mixed.desireScore, 10);
+});
+
 test("brandIntentPrompt includes scoring anchors and the scoreBasis rule", () => {
   const prompt = brandIntentPrompt({ brand: "瑞幸", evidence: [], now: NOW });
   assert.match(prompt, /分档锚点/);
   assert.match(prompt, /scoreBasis/);
   assert.match(prompt, /1 条依据最高 8 分/);
+  assert.match(prompt, /招聘/);
+  assert.match(prompt, /不能单独支撑 7 分以上/);
 });
 
 test("normalizeBrandIntent maps mid and low scores", () => {

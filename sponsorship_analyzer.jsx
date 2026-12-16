@@ -982,7 +982,7 @@ export default function App() {
                 </div>
                 <div>
                   <dt>近期信号</dt>
-                  <dd>具体动作、日期、来源与链接；站内条目已核验</dd>
+                  <dd>具体动作、日期、来源与链接；站内与新闻条目已核验</dd>
                 </div>
                 <div>
                   <dt>判断依据</dt>
@@ -997,7 +997,7 @@ export default function App() {
               <ul className="aside-sources">
                 <li>
                   <span>查品牌</span>
-                  <b>SocialBeta · 数英 · 联网搜索</b>
+                  <b>SocialBeta · 数英 · Google 新闻 · 联网搜索</b>
                 </li>
                 <li>
                   <span>找品牌</span>
