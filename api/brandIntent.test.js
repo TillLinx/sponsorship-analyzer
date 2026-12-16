@@ -293,6 +293,34 @@ test("normalizeBrandIntent suppresses score when site evidence exists but signal
   assert.equal(result.desireScore, null);
   assert.equal(result.desireLevel, "不足");
   assert.equal(result.scoreLabel, "未查到可核实的近期动作");
+  assert.equal(result.approach, "");
+  assert.equal(result.outreach, null);
+});
+
+test("normalizeBrandIntent treats a placeholder not-found signal as no evidence", () => {
+  const result = normalizeBrandIntent(
+    {
+      desireScore: 1,
+      scoreBasis: [1],
+      scoreLabel: "近90天未查到任何可核实营销动作",
+      signals: [
+        {
+          type: "其他",
+          content: "未查到2026-09-17之后该品牌的代言、联名、新品推广等公开动作",
+          date: "",
+          source: "联网搜索",
+          url: "",
+        },
+      ],
+    },
+    { brand: "蓝海星辰量子烘焙实验室", now: NOW }
+  );
+  assert.equal(result.signals.length, 0);
+  assert.equal(result.evidenceLevel, "不足");
+  assert.equal(result.desireScore, null);
+  assert.equal(result.desireLevel, "不足");
+  assert.equal(result.approach, "");
+  assert.equal(result.outreach, null);
 });
 
 test("normalizeBrandIntent drops stale signals and clears invalid or future dates", () => {

@@ -11,7 +11,8 @@
 
 ## Project Map
 
-- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 找潜在品牌), access-code gate, recent searches, local follow-up outcomes.
+- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 找潜在品牌), access-code gate, recent searches, local follow-up outcomes, copy-ready verdict card and candidate list.
+- `src/shareText.js`: pure text builders for the clipboard artifacts (brand verdict card, potential-brand list).
 - `src/main.jsx`: React entry.
 - `src/styles.css`: design tokens and full UI styles (dark graphite workspace, green accent, verdict colors).
 - `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search + Google News RSS evidence (90-day items, original URL resolved), web search model call, signal verification (URL + content match, 90-day date window), evidence level from signals only, normalization.
@@ -56,7 +57,7 @@ Request: `{ "brand": "瑞幸" }` (1–40 chars).
 
 Flow: parallel site search on SocialBeta (`/search/<brand>`) and 数英 (`/search?kw=<brand>`), plus Google News RSS for the brand (top 8 items within 90 days, each Google redirect link decoded to the original article URL); then one Bailian call with web search enabled (`enable_search: true`, `forced_search: true`, `freshness: 180`, `enable_thinking: false`; Bailian only accepts freshness 7/30/180/365, the prompt enforces the 90-day cutoff). Facts must come only from these sources; missing fields are `未查到`. Signal types: 代言 / 新品 / 联名 / campaign / 门店 / 出海 / 融资 / 人事 / 招聘 / 其他.
 
-Server-side post-rules: each signal is checked against the evidence URLs (site search and resolved Google News items); `verified: true` only when the URL matches a crawled item AND the signal content shares a non-stopword 2-gram with that item's title (source/date backfilled from the matched item). Signal dates must be valid YYYY-MM-DD inside the 90-day window — older signals are dropped, invalid/future dates cleared. `evidenceLevel` counts signals only: `充足` = ≥2 verified signals or ≥1 verified plus ≥2 unverified, `有限` = any other non-empty signal set, `不足` = 0 signals (site items alone never yield a score). When `不足`, `desireScore` is `null` and `desireLevel` is `不足` (no 1–10 score is issued). The model returns `scoreBasis` (1-based indexes into `signals`) and the server caps the score by its length: 1 basis → max 8, 2 → max 9, 3+ → 10; missing or invalid `scoreBasis` falls back to all signals. When every basis signal has type `招聘`, the score is capped at 6 (recruiting is supporting evidence only). The prompt carries band anchors (high = multiple clear actions within 30 days; mid = sparse or weak actions; low = no verifiable actions) and asks for brand-side recruiting signals (非门店/非配送/非外包/非代理) with a URL. The `webSearch` object records that search was requested; Bailian's compatible-mode response carries no citation metadata, so search results cannot be independently verified.
+Server-side post-rules: each signal is checked against the evidence URLs (site search and resolved Google News items); `verified: true` only when the URL matches a crawled item AND the signal content shares a non-stopword 2-gram with that item's title (source/date backfilled from the matched item). Signal dates must be valid YYYY-MM-DD inside the 90-day window — older signals are dropped, invalid/future dates cleared; placeholder not-found notes (未查到/暂无…) are dropped and never count as signals. `evidenceLevel` counts signals only: `充足` = ≥2 verified signals or ≥1 verified plus ≥2 unverified, `有限` = any other non-empty signal set, `不足` = 0 signals (site items alone never yield a score). When `不足`, `desireScore` is `null` and `desireLevel` is `不足` (no 1–10 score is issued), `approach` is empty and `outreach` is `null` (no generated pitch). The model returns `scoreBasis` (1-based indexes into `signals`) and the server caps the score by its length: 1 basis → max 8, 2 → max 9, 3+ → 10; missing or invalid `scoreBasis` falls back to all signals. When every basis signal has type `招聘`, the score is capped at 6 (recruiting is supporting evidence only). The prompt carries band anchors (high = multiple clear actions within 30 days; mid = sparse or weak actions; low = no verifiable actions) and asks for brand-side recruiting signals (非门店/非配送/非外包/非代理) with a URL. The `webSearch` object records that search was requested; Bailian's compatible-mode response carries no citation metadata, so search results cannot be independently verified.
 
 Response:
 
@@ -108,7 +109,7 @@ Response:
 }
 ```
 
-Rules enforced server-side: source `ok` only when HTTP 200 and items > 0; `优先联系` without a valid cited evidence id is downgraded to `观察`; non-brand entities (media, agencies, industry bodies — matched by a server-side name/suffix check in addition to the model rule) are forced to `暂缓` with `whyNow: "非品牌方"`; missing model output degrades to `观察` with an explicit reason.
+Rules enforced server-side: source `ok` only when HTTP 200 and items > 0; `优先联系` without at least two valid cited evidence ids is downgraded to `观察`; non-brand entities (media, agencies, industry bodies — matched by a server-side name/suffix check in addition to the model rule) are forced to `暂缓` with `whyNow: "非品牌方"`; missing model output degrades to `观察` with an explicit reason.
 
 ## Local Follow-up Loop
 

@@ -188,7 +188,7 @@ export function potentialBrandsPrompt(candidates = []) {
 规则：
 1. 事实只能来自输入，不得补充输入之外的融资、人事、销量等。
 2. 媒体、代理商、行业机构、榜单不是品牌方：tier 填「暂缓」，whyNow 填「非品牌方」。
-3. tier 只能是：优先联系 / 观察 / 暂缓；「优先联系」必须在 evidenceIds 里引用至少一条该品牌的动作 id。
+3. tier 只能是：优先联系 / 观察 / 暂缓；「优先联系」必须在 evidenceIds 里引用至少 2 条该品牌的动作证据，且动作有分量（代言 / 联名 / 新品 / 大型 campaign）；只有 1 条证据、或只有门店与常规上新类弱动作的，填「观察」。
 4. 每个候选都要返回，id 与输入一致；只输出 JSON，不要 markdown。
 
 输出格式：
@@ -221,7 +221,7 @@ export function normalizePotentialBrands(value, candidates = []) {
     const nonBrand = looksLikeNonBrand(candidate.brand);
     let tier = model && Object.hasOwn(TIER_ORDER, model.tier) ? model.tier : "观察";
     if (nonBrand) tier = "暂缓";
-    else if (tier === "优先联系" && citedIds.length === 0) tier = "观察";
+    else if (tier === "优先联系" && citedIds.length < 2) tier = "观察";
 
     const citedItems = candidate.items.filter((item) => citedIds.includes(String(item.id)));
     const evidenceSource = citedItems.length > 0 ? citedItems : candidate.items.slice(0, 2);

@@ -7,6 +7,7 @@ const MAX_GOOGLE_NEWS_ITEMS = 8;
 const GOOGLE_NEWS_TIMEOUT_MS = 8000;
 const GOOGLE_NEWS_CONCURRENCY = 4;
 const RECRUIT_ONLY_SCORE_CEILING = 6;
+const PLACEHOLDER_SIGNAL = /^(?:未查到|未发现|未检索到|查无|暂无|没有查到|没有检索到|无(?:相关|公开|可核实|近期|明显))/;
 
 export const SIGNAL_TYPES = ["代言", "新品", "联名", "campaign", "门店", "出海", "融资", "人事", "招聘", "其他"];
 
@@ -394,6 +395,7 @@ ${JSON.stringify(evidenceLines, null, 1)}
 - scoreBasis 列出支撑 desireScore 的 signals 序号（从 1 开始）：1 条依据最高 8 分，2 条最高 9 分，3 条及以上才可给 10 分。
 - 若检索到品牌方自己在招品牌/市场/投放/跨界合作/赞助/媒介类岗位（非门店、非配送、非外包、非代理商），可作为 type 为「招聘」的信号并附岗位链接；招聘信号只作辅证，不能单独支撑 7 分以上的评分。
 - 每条 signals 必须贴近赞助/营销预算判断，最多 4 条；优先引用上面带 URL 的条目。
+- 检索不到任何可核实动作时，signals 返回空数组 []，不要写「未查到」占位条目。
 
 严格只输出 JSON，不要 markdown：
 {"brand":"${brand}","desireScore":1到10的整数,"scoreBasis":[1],"scoreLabel":"一句话判断，30字内","signals":[{"type":"代言|新品|联名|campaign|门店|出海|融资|人事|招聘|其他","content":"具体动作，60字内","date":"YYYY-MM-DD 或 空","source":"来源名","url":"http://... 或 空"}],"brandStrategy":"当前营销重点，1-2句","targetAudience":"目标人群，1句","timing":"为什么现在适合/不适合联系，1-2句","approach":"切入角度与话术建议，2句","redFlags":"风险或不确知信息，1句","outreach":{"wechat":"微信开场白 80-140字","emailSubject":"邮件标题 20字内","emailBody":"邮件正文 120-220字","referral":"转介绍话术 60-120字"}}`;
@@ -522,7 +524,7 @@ export function normalizeBrandIntent(value, { brand, evidence = [], now = new Da
   const signals = (Array.isArray(value?.signals) ? value.signals : [])
     .map((signal) => {
       const content = clip(signal?.content, 80);
-      if (!content) return null;
+      if (!content || PLACEHOLDER_SIGNAL.test(content)) return null;
 
       let date = validIsoDate(signal?.date);
       if (date && date < cutoffText) return null;
@@ -572,8 +574,8 @@ export function normalizeBrandIntent(value, { brand, evidence = [], now = new Da
     brandStrategy: clip(value?.brandStrategy, 400) || "未查到",
     targetAudience: clip(value?.targetAudience, 400) || "未查到",
     timing: clip(value?.timing, 400) || "未查到",
-    approach: clip(value?.approach, 500) || "未查到",
+    approach: insufficient ? "" : clip(value?.approach, 500) || "未查到",
     redFlags: clip(value?.redFlags, 300) || "未查到",
-    outreach: normalizeOutreach(value?.outreach),
+    outreach: insufficient ? null : normalizeOutreach(value?.outreach),
   };
 }

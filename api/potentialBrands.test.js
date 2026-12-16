@@ -69,11 +69,11 @@ test("potentialBrandsPrompt includes candidate ids, titles and tier rules", () =
   assert.match(prompt, /非品牌方/);
 });
 
-test("normalizePotentialBrands matches by id, downgrades uncited 优先联系 and resolves evidence", () => {
+test("normalizePotentialBrands matches by id, downgrades thin or uncited 优先联系 and resolves evidence", () => {
   const candidates = pickCandidateBrands(ITEMS, { now: NOW });
   const value = {
     results: [
-      { id: "c1", tier: "优先联系", category: "咖啡饮品", whyNow: "近期代言动作", angle: "音乐节联名", evidenceIds: ["2"] },
+      { id: "c1", tier: "优先联系", category: "咖啡饮品", whyNow: "近期代言动作", angle: "音乐节联名", evidenceIds: ["2", "3"] },
       { id: "c2", tier: "优先联系", category: "啤酒", whyNow: "无引用", angle: "冠名", evidenceIds: ["999"] },
       { id: "c3", tier: "暂缓", category: "行业机构", whyNow: "非品牌方", angle: "", evidenceIds: [] },
     ],
@@ -81,15 +81,26 @@ test("normalizePotentialBrands matches by id, downgrades uncited 优先联系 an
   const results = normalizePotentialBrands(value, candidates);
   const luckin = results.find((result) => result.brand === "瑞幸");
   assert.equal(luckin.tier, "优先联系");
-  assert.equal(luckin.evidence.length, 1);
+  assert.equal(luckin.evidence.length, 2);
   assert.equal(luckin.evidence[0].title, "瑞幸官宣代言人");
-  assert.deepEqual(luckin.evidenceIds, ["1"]);
+  assert.deepEqual(luckin.evidenceIds, ["1", "2"]);
   const beer = results.find((result) => result.brand === "青岛啤酒");
   assert.equal(beer.tier, "观察");
   const agency = results.find((result) => result.brand === "某机构");
   assert.equal(agency.tier, "暂缓");
   assert.equal(results[0].tier, "优先联系");
   assert.equal(results[results.length - 1].tier, "暂缓");
+});
+
+test("normalizePotentialBrands downgrades 优先联系 backed by only one cited action", () => {
+  const candidates = pickCandidateBrands(ITEMS, { now: NOW });
+  const results = normalizePotentialBrands(
+    { results: [{ id: "c1", tier: "优先联系", category: "咖啡饮品", whyNow: "单条动作", angle: "联名", evidenceIds: ["2"] }] },
+    candidates
+  );
+  const luckin = results.find((result) => result.brand === "瑞幸");
+  assert.equal(luckin.tier, "观察");
+  assert.equal(luckin.evidence.length, 1);
 });
 
 test("normalizePotentialBrands forces non-brand entities to 暂缓 even when the model says 优先联系", () => {

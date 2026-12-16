@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Google search, dark</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap">
+<style>
+  /* Canvas chrome, never the pieces. */
+  :root { --canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1); }
+  /* The taste's values, named by role. Pieces lift these in one go. */
+  :root {
+    --taste-ground: #22242a;
+    --taste-field: #363840;
+    --taste-chip: #2c2e35;
+    --taste-ink: #e8eaf2;
+    --taste-ink-soft: #ced0d9;
+    --taste-ink-mute: #a7a9b2;
+    --taste-line: #4d5156;
+    --taste-accent: #c2e7ff;
+    --taste-on-accent: #001d35;
+    --taste-link: #99c3ff;
+    --taste-sans: "DM Sans", Arial, sans-serif;
+    --taste-ease: cubic-bezier(0.31, 0.94, 0.34, 1);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · GOOGLE SEARCH (DARK)
+Source:   https://www.google.com/?hl=en · dark theme, logged out · 1440×900 · captured 2026-12-16
+Feels:    a calm dark field with one centred capsule search bar; small quiet type; a single light-blue pill is the only bright thing on screen
+Rules:
+          - Ground #22242a, field #363840, chips #2c2e35; ink #e8eaf2 / #ced0d9 / #a7a9b2; one bright fill #c2e7ff, Sign-in only
+          - Controls are capsules: field 52px tall, 1px #4d5156 border, 26px radius, 688 wide (48% of 1440); chips 42px tall at 9999px
+          - Type stays small: input 16px, everything else 13–15px, weights 400–500; only the wordmark is large at 272×92
+          - One colour moment: the AI pill's flat fill becomes an 8-hue conic ring on hover; no other gradient, nothing moves at rest
+          - Hover fills in 0.1s (#42444d, no lift); focus puts 0 4px 12px rgb(23 23 23 / .9) under the field; links underline only
+Swaps:    Google Sans, Google Sans Text → DM Sans: Google's faces are proprietary; DM Sans is the nearest open geometric with a single-storey g. Arial kept as measured. Wordmark redrawn as text.
+Avoid:    square corners, display type besides the wordmark, gradients beyond the AI ring, resting shadows, saturated colour, weights above 500
+-->
+
+<!-- Source: the reference screen, whole. Not committed (source.* is gitignored); remove before sharing. -->
+<template id="source" data-name="Source · Google search, dark homepage, 1440×900" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink-soft); font: 400 12px/18px Arial, sans-serif; }
+    figure { margin: 0; padding: 16px; }
+    img { display: block; width: 100%; height: auto; border-radius: 6px; outline: 1px solid rgba(255,255,255,.1); }
+    figcaption { margin-top: 8px; color: var(--taste-ink-mute); }
+  </style>
+  <figure>
+    <img src="source.png" alt="Google search homepage in dark theme, 1440×900">
+    <figcaption>google.com/?hl=en · dark theme, logged out · 1440×900 · captured 2026-12-16</figcaption>
+  </figure>
+</template>
+
+<!-- Palette: one strip, each band as wide as its share; below, a key per colour. -->
+<template id="palette" data-name="Palette · dark ground, three surfaces, one light-blue" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 12px/18px Arial, sans-serif; }
+    .wrap { padding: 28px; }
+    .strip { display: flex; height: 120px; border-radius: 10px; overflow: hidden; outline: 1px solid var(--taste-line); }
+    .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 16px; margin-top: 20px; }
+    .keys i { display: block; width: 14px; height: 14px; border-radius: 4px; margin-bottom: 8px; outline: 1px solid var(--taste-line); }
+    .role { color: var(--taste-ink-mute); }
+    .ring { display: block; height: 14px; border-radius: 4px; margin-bottom: 8px;
+      background: conic-gradient(rgb(49 134 255) 34%, rgb(147 120 255) 37%, rgb(249 107 214) 39%, rgb(252 65 61) 41%, rgb(252 65 61) 48%, rgb(255 107 43) 50%, rgb(254 199 0) 52%, rgb(255 219 15) 56%, rgb(136 222 66) 58%, rgb(14 188 95) 61%, rgb(14 188 95) 65%, rgb(46 170 178) 70%, rgb(0 169 187) 72%, rgb(49 134 255) 73%, rgb(49 134 255) 83%, rgb(49 134 255) 100%); }
+  </style>
+  <div class="wrap">
+    <div class="strip">
+      <div style="flex:90;background:#22242a"></div>
+      <div style="flex:3.5;background:#363840"></div>
+      <div style="flex:2;background:#2c2e35"></div>
+      <div style="flex:3;background:#e8eaf2"></div>
+      <div style="flex:1;background:#c2e7ff"></div>
+      <div style="flex:.5;background:#99c3ff"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#22242a"></i>#22242a<div class="role">ground · 90% — the whole page</div></div>
+      <div><i style="background:#363840"></i>#363840<div class="role">field · search pill</div></div>
+      <div><i style="background:#2c2e35"></i>#2c2e35<div class="role">chip · suggestion capsules</div></div>
+      <div><i style="background:#4e5059"></i>#4e5059<div class="role">AI pill · fill at rest</div></div>
+      <div><i style="background:#42444d"></i>#42444d<div class="role">hover · chips, icon buttons</div></div>
+      <div><i style="background:#e8eaf2"></i>#e8eaf2<div class="role">ink · input, labels, links</div></div>
+      <div><i style="background:#ced0d9"></i>#ced0d9<div class="role">ink · footer, secondary</div></div>
+      <div><i style="background:#a7a9b2"></i>#a7a9b2<div class="role">ink · muted captions</div></div>
+      <div><i style="background:#4d5156"></i>#4d5156<div class="role">line · 1px field border</div></div>
+      <div><i style="background:#444746"></i>#444746<div class="role">line · hairlines</div></div>
+      <div><i style="background:#c2e7ff"></i>#c2e7ff<div class="role">accent · Sign-in pill only</div></div>
+      <div><i style="background:#001d35"></i>#001d35<div class="role">ink on accent</div></div>
+      <div><i style="background:#99c3ff"></i>#99c3ff<div class="role">link · offered-in link</div></div>
+      <div><span class="ring"></span>8-hue conic<div class="role">AI pill hover ring only</div></div>
+    </div>
+  </div>
+</template>
+
+<!-- Fonts: a specimen per family, with each weight in use and what it is for. -->
+<template id="fonts" data-name="Fonts · Google Sans, Google Sans Text and Arial" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .card { padding: 28px; display: grid; grid-template-columns: auto 1fr; gap: 6px 28px; align-items: end; }
+    .aa { font: 500 112px/0.8 var(--taste-sans); letter-spacing: -0.02em; }
+    .set { font: 400 15px/22px var(--taste-sans); color: var(--taste-ink-soft); word-break: break-all; }
+    .weights { grid-column: 1 / -1; margin-top: 22px; border-top: 1px solid #444746; }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; border-bottom: 1px solid #444746; font-size: 20px; }
+    .weights span { font-size: 12px; color: var(--taste-ink-mute); font-family: Arial, sans-serif; text-align: right; }
+    .name { grid-column: 1 / -1; margin-top: 14px; font-size: 12px; line-height: 18px; color: var(--taste-ink-mute); font-family: Arial, sans-serif; }
+  </style>
+  <div class="card">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</div>
+    <div class="weights">
+      <div style="font-family: var(--taste-sans); font-weight: 400">Ask anything <span>Google Sans 400 · input, AI pill, chips</span></div>
+      <div style="font-family: var(--taste-sans); font-weight: 500">Open account <span>Google Sans Text 500 · Sign-in pill</span></div>
+      <div style="font-family: Arial, sans-serif; font-weight: 400">About · Careers · Contact <span>Arial 400 · top links, footer</span></div>
+    </div>
+    <div class="name">Google Sans and Google Sans Text are proprietary; both are swapped to DM Sans (nearest open geometric). Arial is kept as measured.</div>
+  </div>
+</template>
+
+<!-- Type scale: every text style in use, largest first, at real size, labelled. -->
+<template id="type-scale" data-name="Type scale · 16px input down to 13px footer" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: Arial, sans-serif; }
+    .row { display: grid; grid-template-columns: 1fr 260px; align-items: baseline; gap: 24px; padding: 14px 28px; border-top: 1px solid #444746; }
+    .row:first-child { border-top: 0; padding-top: 28px; }
+    .row:last-child { padding-bottom: 28px; }
+    .label { font: 400 12px/16px Arial, sans-serif; color: var(--taste-ink-mute); font-variant-numeric: tabular-nums; }
+  </style>
+  <div class="row">
+    <span style="font: 400 16px/22px var(--taste-sans)">Search for a brand or an event</span>
+    <span class="label">input · Google Sans 400 · 16/22 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 400 15px/17px Arial, sans-serif">Shanghai, China</span>
+    <span class="label">footer region · Arial 400 · 15/17 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 500 14px/18px var(--taste-sans)">Open account</span>
+    <span class="label">Sign-in pill · Google Sans Text 500 · 14/18 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 400 14px/20px var(--taste-sans)">Check a brand</span>
+    <span class="label">chips, AI pill · Google Sans 400 · 14/20 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 400 14px/17px Arial, sans-serif">About&nbsp;&nbsp;&nbsp;Careers&nbsp;&nbsp;&nbsp;Contact</span>
+    <span class="label">footer links · Arial 400 · 14/17 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 400 13px/24px Arial, sans-serif; color: #e3e3e3">Pricing&nbsp;&nbsp;&nbsp;Docs</span>
+    <span class="label">top links · Arial 400 · 13/24 · 0</span>
+  </div>
+  <div class="row">
+    <span style="font: 400 13px/28px Arial, sans-serif; color: var(--taste-ink-soft)">Also offered in: <span style="color: var(--taste-link)">日本語</span></span>
+    <span class="label">offered-in line · Arial 400 · 13/28 · 0</span>
+  </div>
+</template>
+
+<!-- Signature: the moment people remember — wordmark over the centred capsule, AI pill ringed on hover. -->
+<template id="signature" data-name="Signature · centred search pill on an empty dark field" data-w="960">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans);
+      --ring: conic-gradient(rgb(49 134 255) 34%, rgb(147 120 255) 37%, rgb(249 107 214) 39%, rgb(252 65 61) 41%, rgb(252 65 61) 48%, rgb(255 107 43) 50%, rgb(254 199 0) 52%, rgb(255 219 15) 56%, rgb(136 222 66) 58%, rgb(14 188 95) 61%, rgb(14 188 95) 65%, rgb(46 170 178) 70%, rgb(0 169 187) 72%, rgb(49 134 255) 73%, rgb(49 134 255) 83%, rgb(49 134 255) 100%); }
+    .stage { padding: 44px 24px 40px; display: grid; justify-items: center; }
+    .wordmark { font: 500 68px/1 var(--taste-sans); letter-spacing: -0.03em; margin-bottom: 44px; }
+    .field { width: 688px; max-width: 100%; height: 52px; box-sizing: border-box; background: var(--taste-field); border: 1px solid var(--taste-line); border-radius: 26px; display: flex; align-items: center; padding: 0 8px 0 0; }
+    .plus { width: 48px; height: 44px; flex: none; display: grid; place-items: center; color: var(--taste-ink); }
+    .query { flex: 1; text-align: left; font: 400 16px/22px var(--taste-sans); color: var(--taste-ink); }
+    .icon { width: 40px; height: 24px; flex: none; display: grid; place-items: center; color: var(--taste-ink); }
+    .ringpill { position: relative; z-index: 0; display: inline-flex; border-radius: 100px; }
+    .ringpill::before { content: ""; position: absolute; inset: -1.5px; border-radius: 100px; background: var(--ring); z-index: -1; }
+    .ringpill span { height: 36px; box-sizing: border-box; border-radius: 100px; background: #4e5059; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 6px; font: 400 14px/20px var(--taste-sans); color: var(--taste-ink); }
+    .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 30px; }
+    .chip { height: 42px; box-sizing: border-box; border: 1px solid transparent; border-radius: 9999px; background: var(--taste-chip); padding: 0 16px 0 12px; display: inline-flex; align-items: center; gap: 8px; font: 400 14px/20px var(--taste-sans); color: var(--taste-ink); }
+    .offered { margin-top: 44px; font: 400 13px/28px Arial, sans-serif; color: var(--taste-ink); }
+    .offered b { color: var(--taste-link); font-weight: 400; }
+  </style>
+  <div class="stage">
+    <div class="wordmark">Lumen</div>
+    <div class="field">
+      <span class="plus" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </span>
+      <span class="query" aria-label="Search"></span>
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><rect x="9" y="4" width="6" height="10" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </span>
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/></svg>
+      </span>
+      <span class="ringpill" aria-label="Ask, hover state">
+        <span>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3l1.8 4.6L18.4 9.4l-4.6 1.8L12 15.8l-1.8-4.6L5.6 9.4l4.6-1.8z" fill="currentColor"/><path d="M18.5 14.5l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="currentColor"/></svg>
+          Ask
+        </span>
+      </span>
+    </div>
+    <div class="chips">
+      <span class="chip">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14.5 4.5a8 8 0 1 0 5 11.6 8.5 8.5 0 0 1-5-11.6z" fill="currentColor"/></svg>
+        Find a sponsor
+      </span>
+      <span class="chip">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="4" width="12" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 9h6M9 13h6" stroke="currentColor" stroke-width="1.6"/></svg>
+        Check a brand
+      </span>
+      <span class="chip">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="10" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 18h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        Draft a note
+      </span>
+      <span class="chip">Surprise me</span>
+    </div>
+    <div class="offered">Also offered in: <b>日本語</b></div>
+  </div>
+</template>
+
+<!-- Element: the search field in three states. -->
+<template id="field-states" data-name="Element · search field, rest, focus, typed" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .stack { display: grid; gap: 18px; padding: 28px 16px; }
+    .label { display: block; margin-bottom: 8px; font: 400 11px/16px Arial, sans-serif; color: var(--taste-ink-mute); }
+    .field { width: 688px; max-width: 100%; height: 52px; box-sizing: border-box; display: flex; align-items: center; border-radius: 26px; background: var(--taste-field); border: 1px solid var(--taste-line); padding: 0 8px 0 0; font: 400 16px/22px var(--taste-sans); color: var(--taste-ink); }
+    .field.focus { box-shadow: 0 4px 12px rgba(23,23,23,.9); }
+    .plus { width: 48px; height: 44px; flex: none; display: grid; place-items: center; }
+    .value { flex: 1; text-align: left; }
+    .caret { display: inline-block; width: 1px; height: 18px; background: var(--taste-ink); margin-left: 1px; vertical-align: -3px; }
+    .icon { width: 40px; height: 24px; flex: none; display: grid; place-items: center; }
+    .ai { height: 36px; border-radius: 100px; background: #4e5059; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 6px; font: 400 14px/20px var(--taste-sans); }
+  </style>
+  <div class="stack">
+    <div>
+      <span class="label">rest</span>
+      <div class="field">
+        <span class="plus" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+        <span class="value"></span>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="9" y="4" width="6" height="10" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/></svg></span>
+        <span class="ai"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3l1.8 4.6L18.4 9.4l-4.6 1.8L12 15.8l-1.8-4.6L5.6 9.4l4.6-1.8z" fill="currentColor"/><path d="M18.5 14.5l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="currentColor"/></svg>Ask</span>
+      </div>
+    </div>
+    <div>
+      <span class="label">focus</span>
+      <div class="field focus">
+        <span class="plus" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+        <span class="value"><span class="caret" aria-hidden="true"></span></span>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="9" y="4" width="6" height="10" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/></svg></span>
+        <span class="ai"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3l1.8 4.6L18.4 9.4l-4.6 1.8L12 15.8l-1.8-4.6L5.6 9.4l4.6-1.8z" fill="currentColor"/><path d="M18.5 14.5l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="currentColor"/></svg>Ask</span>
+      </div>
+    </div>
+    <div>
+      <span class="label">typed</span>
+      <div class="field">
+        <span class="plus" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+        <span class="value">luckin coffee sponsorship</span>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="9" y="4" width="6" height="10" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/></svg></span>
+        <span class="ai"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3l1.8 4.6L18.4 9.4l-4.6 1.8L12 15.8l-1.8-4.6L5.6 9.4l4.6-1.8z" fill="currentColor"/><path d="M18.5 14.5l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="currentColor"/></svg>Ask</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- Element: the AI pill, rest and hover with its conic ring, live on hover and shown side by side. -->
+<template id="ai-pill" data-name="Element · AI pill, rest and hover with the conic ring" data-w="420">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans);
+      --ring: conic-gradient(rgb(49 134 255) 34%, rgb(147 120 255) 37%, rgb(249 107 214) 39%, rgb(252 65 61) 41%, rgb(252 65 61) 48%, rgb(255 107 43) 50%, rgb(254 199 0) 52%, rgb(255 219 15) 56%, rgb(136 222 66) 58%, rgb(14 188 95) 61%, rgb(14 188 95) 65%, rgb(46 170 178) 70%, rgb(0 169 187) 72%, rgb(49 134 255) 73%, rgb(49 134 255) 83%, rgb(49 134 255) 100%); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; padding: 28px; align-items: center; justify-items: start; }
+    .label { font: 400 11px/16px Arial, sans-serif; color: var(--taste-ink-mute); }
+    .pillwrap { display: inline-flex; padding: 1.5px; border-radius: 100px; background: var(--ring); transition: opacity 0.05s ease; }
+    .pillwrap:not(:hover, .is-hover) { background: transparent; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; box-sizing: border-box; padding: 0 12px 0 10px; border-radius: 100px; border: 0; background: #4e5059; color: var(--taste-ink); font: 400 14px/20px var(--taste-sans); cursor: pointer; }
+    .pill:focus-visible { outline: 2px solid #a8c7fa; outline-offset: 2px; }
+    .pill:active { transform: scale(0.98); }
+    @media (prefers-reduced-motion: reduce) { .pillwrap { transition: none; } .pill:active { transform: none; } }
+  </style>
+  <div class="grid">
+    <span class="label">rest</span><span class="label">hover · conic ring</span>
+    <span class="pillwrap">
+      <button class="pill" type="button">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3l1.8 4.6L18.4 9.4l-4.6 1.8L12 15.8l-1.8-4.6L5.6 9.4l4.6-1.8z" fill="currentColor"/><path d="M18.5 14.5l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="currentColor"/></svg>
+        Ask
+      </button>
+    </span>
+    <span class="pillwrap is-hover">
+      <button class="pill" type="button">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3l1.8 4.6L18.4 9.4l-4.6 1.8L12 15.8l-1.8-4.6L5.6 9.4l4.6-1.8z" fill="currentColor"/><path d="M18.5 14.5l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="currentColor"/></svg>
+        Ask
+      </button>
+    </span>
+  </div>
+</template>
+
+<!-- Element: Sign-in pill, chip and top link with their states side by side. -->
+<template id="buttons" data-name="Element · Sign-in pill, chip and top link, every state" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); }
+    .grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 12px 20px; padding: 28px; align-items: center; }
+    .label { font: 400 11px/16px Arial, sans-serif; color: var(--taste-ink-mute); }
+    .signin { height: 40px; padding: 0 12px; border: 0; border-radius: 100px; background: var(--taste-accent); color: var(--taste-on-accent); font: 500 14px/18px var(--taste-sans); cursor: pointer; transition: box-shadow 0.1s ease; }
+    .signin:hover, .signin.is-hover { box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px 1px rgba(0,0,0,.15); }
+    .chip { height: 42px; box-sizing: border-box; padding: 0 16px 0 12px; border: 1px solid transparent; border-radius: 100px; background: var(--taste-chip); color: var(--taste-ink); font: 400 14px/20px var(--taste-sans); cursor: pointer; transition: background-color 0.1s; }
+    .chip:hover, .chip.is-hover { background: #42444d; }
+    .toplink { color: #e3e3e3; font: 400 13px/24px Arial, sans-serif; text-decoration: none; }
+    .toplink:hover, .toplink.is-hover { text-decoration: underline; }
+    .signin:focus-visible, .signin.is-focus, .chip:focus-visible, .chip.is-focus, .toplink:focus-visible, .toplink.is-focus { outline: 2px solid #a8c7fa; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .signin, .chip { transition: none; } }
+  </style>
+  <div class="grid">
+    <span class="label">rest</span><span class="label">hover</span><span class="label">focus</span>
+    <button class="signin" type="button">Open account</button>
+    <button class="signin is-hover" type="button">Open account</button>
+    <button class="signin is-focus" type="button">Open account</button>
+    <span class="label">rest</span><span class="label">hover</span><span class="label">focus</span>
+    <button class="chip" type="button">Check a brand</button>
+    <button class="chip is-hover" type="button">Check a brand</button>
+    <button class="chip is-focus" type="button">Check a brand</button>
+    <span class="label">rest</span><span class="label">hover</span><span class="label">focus</span>
+    <a class="toplink" href="#">Pricing</a>
+    <a class="toplink is-hover" href="#">Pricing</a>
+    <a class="toplink is-focus" href="#">Pricing</a>
+  </div>
+</template>
+
+<!-- Layout: the page skeleton at 2/3 scale — empty ground, one centred column, pinned footer. -->
+<template id="layout" data-name="Layout · centred column, 48% wide, empty ground, pinned footer" data-w="960">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .page { display: grid; grid-template-rows: auto 1fr auto; height: 560px; }
+    .top { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 10px 14px; font: 400 9px/16px Arial, sans-serif; color: #e3e3e3; }
+    .top b { display: inline-block; font-weight: 500; background: var(--taste-accent); color: var(--taste-on-accent); border-radius: 100px; padding: 7px 9px; font: 500 9px/1 var(--taste-sans); }
+    .mid { display: grid; justify-items: center; align-content: center; }
+    .mark { width: 181px; height: 31px; border-radius: 8px; background: var(--taste-ink); opacity: 0.92; margin-bottom: 28px; }
+    .field { width: 459px; height: 35px; box-sizing: border-box; border-radius: 17px; background: var(--taste-field); border: 1px solid var(--taste-line); }
+    .chips { display: flex; gap: 5px; margin-top: 20px; }
+    .chips span { height: 28px; box-sizing: border-box; border-radius: 9999px; background: var(--taste-chip); padding: 0 11px 0 8px; display: inline-flex; align-items: center; font: 400 9px/1 var(--taste-sans); }
+    .foot { border-top: 1px solid #444746; padding: 8px 20px 12px; }
+    .foot .region { font: 400 10px/22px Arial, sans-serif; color: var(--taste-ink); padding-left: 0; }
+    .foot .row { display: flex; justify-content: space-between; font: 400 9px/22px Arial, sans-serif; color: var(--taste-ink); }
+    .foot .row span { padding-right: 10px; }
+  </style>
+  <div class="page">
+    <div class="top"><span>Pricing</span><span>Docs</span><b>Open account</b></div>
+    <div class="mid">
+      <div class="mark" aria-hidden="true"></div>
+      <div class="field" aria-hidden="true"></div>
+      <div class="chips"><span>Find a sponsor</span><span>Check a brand</span><span>Draft a note</span><span>Surprise me</span></div>
+    </div>
+    <div class="foot">
+      <div class="region">Shanghai, China</div>
+      <div class="row"><span>About&nbsp;&nbsp;&nbsp;Careers&nbsp;&nbsp;&nbsp;Business&nbsp;&nbsp;&nbsp;How it works</span><span>Privacy&nbsp;&nbsp;&nbsp;Terms&nbsp;&nbsp;&nbsp;Settings</span></div>
+    </div>
+  </div>
+</template>
+
+<!-- Application: the taste on something Google does not have — a vertical sponsorship answer. -->
+<template id="application" data-name="Application · a sponsorship answer in the search taste" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans);
+      --ring: conic-gradient(rgb(49 134 255) 34%, rgb(147 120 255) 37%, rgb(249 107 214) 39%, rgb(252 65 61) 41%, rgb(252 65 61) 48%, rgb(255 107 43) 50%, rgb(254 199 0) 52%, rgb(255 219 15) 56%, rgb(136 222 66) 58%, rgb(14 188 95) 61%, rgb(14 188 95) 65%, rgb(46 170 178) 70%, rgb(0 169 187) 72%, rgb(49 134 255) 73%, rgb(49 134 255) 83%, rgb(49 134 255) 100%); }
+    .wrap { padding: 28px; }
+    .field { width: 100%; height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; border-radius: 26px; background: var(--taste-field); border: 1px solid var(--taste-line); padding: 0 8px 0 18px; }
+    .field svg { flex: none; color: var(--taste-ink); }
+    .field span.q { flex: 1; font: 400 16px/22px var(--taste-sans); color: var(--taste-ink); }
+    .field span.ai { height: 36px; box-sizing: border-box; border-radius: 100px; background: #4e5059; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 6px; font: 400 14px/20px var(--taste-sans); color: var(--taste-ink); }
+    .answer { margin-top: 20px; border-radius: 24px; background: var(--taste-chip); padding: 20px 24px 16px; }
+    .eyebrow { font: 400 13px/18px var(--taste-sans); color: var(--taste-ink-mute); }
+    .verdict { margin-top: 4px; font: 500 28px/34px var(--taste-sans); letter-spacing: -0.01em; }
+    .verdict em { font-style: normal; color: var(--taste-accent); }
+    .one-line { margin-top: 4px; font: 400 15px/22px var(--taste-sans); color: var(--taste-ink-soft); }
+    .rule { height: 1px; background: #444746; margin: 16px 0 4px; }
+    .src { display: flex; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid #444746; }
+    .src .date { flex: none; width: 82px; font: 400 12px/18px Arial, sans-serif; color: var(--taste-ink-mute); font-variant-numeric: tabular-nums; }
+    .src .body { flex: 1; }
+    .src .title { font: 400 14px/20px var(--taste-sans); }
+    .src .meta { font: 400 12px/18px Arial, sans-serif; color: var(--taste-ink-mute); }
+    .src .meta a { color: var(--taste-link); text-decoration: none; }
+    .src .meta a:hover { text-decoration: underline; }
+    .actions { display: flex; gap: 8px; margin-top: 16px; }
+    .primary { height: 40px; padding: 0 16px; border: 0; border-radius: 100px; background: var(--taste-accent); color: var(--taste-on-accent); font: 500 14px/18px var(--taste-sans); cursor: pointer; transition: box-shadow 0.1s ease; }
+    .primary:hover { box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px 1px rgba(0,0,0,.15); }
+    .ghost { height: 40px; padding: 0 16px; border: 1px solid var(--taste-line); border-radius: 100px; background: transparent; color: var(--taste-ink); font: 400 14px/20px var(--taste-sans); cursor: pointer; transition: background-color 0.1s; }
+    .ghost:hover { background: #42444d; }
+    .primary:focus-visible, .ghost:focus-visible, .src .meta a:focus-visible { outline: 2px solid #a8c7fa; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .primary, .ghost { transition: none; } }
+  </style>
+  <div class="wrap">
+    <div class="field">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-4.2-4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span class="q">瑞幸 赞助意愿</span>
+      <span class="ai"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3l1.8 4.6L18.4 9.4l-4.6 1.8L12 15.8l-1.8-4.6L5.6 9.4l4.6-1.8z" fill="currentColor"/><path d="M18.5 14.5l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z" fill="currentColor"/></svg>Ask</span>
+    </div>
+    <div class="answer">
+      <div class="eyebrow">赞助意愿 · 按近 90 天公开营销动作</div>
+      <div class="verdict">高意愿 · <em>9 / 10</em></div>
+      <div class="one-line">近 30 天多条大 campaign，营销预算活跃，适合接触。</div>
+      <div class="rule"></div>
+      <div class="src">
+        <span class="date">2026-12-10</span>
+        <span class="body">
+          <span class="title">瑞幸新广告出现五个刘亦菲，明星代言持续投放</span><br>
+          <span class="meta">数英 · 已核验 · <a href="#">来源</a></span>
+        </span>
+      </div>
+      <div class="src">
+        <span class="date">2026-12-02</span>
+        <span class="body">
+          <span class="title">溯源云南咖啡季，开出满载咖啡豆的专列火车</span><br>
+          <span class="meta">SocialBeta · 已核验 · <a href="#">来源</a></span>
+        </span>
+      </div>
+      <div class="actions">
+        <button class="primary" type="button">复制全部话术</button>
+        <button class="ghost" type="button">记录跟进</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+</body>
+</html>
