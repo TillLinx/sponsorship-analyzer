@@ -2,8 +2,8 @@
 
 赞助情报工具，只有两条线：
 
-1. **查品牌**：输入一个品牌名 → 联网检索最近 90 天公开动作 → 判断这个品牌当前的赞助意愿（1–10），给出来源信号、判断依据、切入角度和开场话术。
-2. **找潜在品牌**：拉取数英、广告门、SocialBeta、梅花网最近的品牌动作 → 自动整理品牌 → 分析哪些是值得联系的潜在赞助品牌（优先联系 / 观察 / 暂缓）。
+1. **查品牌**：输入一个品牌名 → 联网检索最近 90 天公开动作 → 判断这个品牌当前的赞助意向（1–10），给出来源信号、判断依据、切入角度和开场话术。
+2. **品牌雷达**：拉取数英、广告门、SocialBeta、梅花网最近的品牌动作 → 自动整理品牌 → 分析哪些是值得联系的潜在赞助品牌（优先联系 / 观察 / 暂缓）。
 
 前端是 React + Vite，后端是 Vercel Serverless Function（Node ESM），模型走阿里云百炼 OpenAI-compatible chat completions（Token Plan 端点，默认模型 DeepSeek-V4.1-Flash-1214）。
 
@@ -11,7 +11,7 @@
 
 ## Project Map
 
-- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 找潜在品牌), access-code gate, recent searches, local follow-up outcomes.
+- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 品牌雷达), access-code gate, recent searches, local follow-up outcomes.
 - `src/main.jsx`: React entry.
 - `src/styles.css`: design tokens and full UI styles (dark graphite workspace, green accent, verdict colors).
 - `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search + Google News RSS evidence (90-day items, original URL resolved), web search model call, signal verification (URL + content match, 90-day date window), evidence level from signals only, normalization.
@@ -127,4 +127,4 @@ Vercel settings: Framework `Vite`, Build Command `npm run build`, Output Directo
 - `npm test` passes (node --test).
 - `npm run build` passes.
 - If API changed: smoke `/api/brand-intent` (`{brand:"瑞幸"}` → score + signals + sourceStatus) and `/api/potential-brands` (results non-empty, valid tiers).
-- If UI changed: browser-check both tabs at 1440 / 1024 / 390, plus the 查品牌 flow and potential → "查它的赞助意愿" cross-link.
+- If UI changed: browser-check both tabs at 1440 / 1024 / 390, plus the 查品牌 flow and potential → "查看赞助意向" cross-link.

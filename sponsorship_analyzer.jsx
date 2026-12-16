@@ -25,20 +25,20 @@ const ERROR_HINTS = {
   invalid_input: "输入有误，请检查后重试。",
   unauthorized: "访问码无效，请重新输入。",
   rate_limited: "请求过于频繁，请一分钟后再试。",
-  model_timeout: "模型响应超时，请稍后重试。",
-  model_failed: "模型调用失败，请稍后重试。",
-  missing_key: "服务端未配置模型密钥，请联系工具提供者。",
-  network: "网络请求失败，请检查网络后重试。",
+  model_timeout: "查询超时，请稍后重试。",
+  model_failed: "查询失败，请稍后重试。",
+  missing_key: "服务配置不完整，请联系提供者。",
+  network: "网络异常，请检查网络后重试。",
   timeout: "请求超时，请重试。",
 };
 
 const LEVEL_TONE = { 高: "tone-ok", 中: "tone-warn", 低: "tone-mut" };
 const POTENTIAL_TONE = { 优先联系: "tone-ok", 观察: "tone-warn", 暂缓: "tone-mut" };
 const REVIEW_SOURCE_HINT = {
-  partial: "品牌整理部分完成：部分批次模型不可用，对应标题没有整理。",
-  error: "品牌整理模型不可用，候选品牌名单可能不完整。",
-  timeout: "品牌整理超时，候选品牌名单可能不完整。",
-  none: "品牌整理没有执行，候选品牌名单可能不完整。",
+  partial: "部分内容未能整理，候选名单可能不完整。",
+  error: "分析服务暂不可用，候选名单可能不完整。",
+  timeout: "分析超时，候选名单可能不完整。",
+  none: "分析未执行，候选名单可能不完整。",
 };
 
 function readStorage(key, fallback) {
@@ -202,8 +202,8 @@ function Verdict({ result, checkedAt, tone }) {
   return (
     <section className="verdict">
       <div className="verdict-top">
-        <span className="eyebrow">赞助意愿</span>
-        <span className="meta-time">数据时点：{formatUtc8(checkedAt)}</span>
+        <span className="eyebrow">赞助意向</span>
+        <span className="meta-time">查询时间：{formatUtc8(checkedAt)}</span>
       </div>
       <div className="verdict-main">
         <div className="verdict-text">
@@ -211,12 +211,12 @@ function Verdict({ result, checkedAt, tone }) {
           <p>{result.scoreLabel}</p>
         </div>
         <div className="verdict-score">
-          <p className="score" role="img" aria-label={hasScore ? `赞助意愿 ${value} / 10` : "证据不足，未评分"}>
+          <p className="score" role="img" aria-label={hasScore ? `赞助意向 ${value} / 10` : "证据不足，未评分"}>
             <span className={hasScore ? `score-value ${tone}` : "score-value"}>{hasScore ? value : "—"}</span>
             <span className="score-unit">{hasScore ? "/ 10" : "未出分"}</span>
           </p>
           <div className="verdict-tags">
-            <span className={`tier-pill ${tone}`}>{insufficient ? "证据不足" : `${result.desireLevel}意愿`}</span>
+            <span className={`tier-pill ${tone}`}>{insufficient ? "证据不足" : `${result.desireLevel}意向`}</span>
             <span className="evidence-chip">证据{result.evidenceLevel || "未评估"}</span>
           </div>
           {hasScore && <ScoreScale value={value} tone={tone} />}
@@ -285,8 +285,8 @@ function FactsList({ result }) {
   const rows = [
     ["当前营销重点", result.brandStrategy],
     ["目标人群", result.targetAudience],
-    ["时机窗口", result.timing],
-    ["风险与不确定", result.redFlags],
+    ["接触时机", result.timing],
+    ["风险提示", result.redFlags],
   ];
   return (
     <dl className="facts">
@@ -297,6 +297,26 @@ function FactsList({ result }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function CopyableText({ text, onCopy }) {
+  const handleKeyDown = (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    onCopy(text);
+  };
+  return (
+    <p
+      className="copyable"
+      role="button"
+      tabIndex={0}
+      title="点击复制"
+      onClick={() => onCopy(text)}
+      onKeyDown={handleKeyDown}
+    >
+      {text}
+    </p>
   );
 }
 
@@ -321,7 +341,7 @@ function EvidenceList({ items }) {
   );
 }
 
-function BrandResult({ data, outcome, onOutcome }) {
+function BrandResult({ data, outcome, onOutcome, onCopy }) {
   const result = data.result;
   const tone = LEVEL_TONE[result.desireLevel] || "tone-mut";
   return (
@@ -336,7 +356,7 @@ function BrandResult({ data, outcome, onOutcome }) {
           <Verdict result={result} checkedAt={data.checkedAt} tone={tone} />
 
           <section className="block">
-            <h3 className="block-title">近期动作与信号</h3>
+            <h3 className="block-title">近期营销动作</h3>
             <SignalList signals={result.signals} />
           </section>
 
@@ -351,7 +371,7 @@ function BrandResult({ data, outcome, onOutcome }) {
                 <div className="approach-head">
                   <h3 className="block-title">切入角度</h3>
                 </div>
-                <p>{result.approach}</p>
+                <CopyableText text={result.approach} onCopy={onCopy} />
               </div>
             </section>
           )}
@@ -367,7 +387,7 @@ function BrandResult({ data, outcome, onOutcome }) {
                     <div className="outreach-head">
                       <h4>{label}</h4>
                     </div>
-                    <p>{result.outreach[key]}</p>
+                    <CopyableText text={result.outreach[key]} onCopy={onCopy} />
                   </div>
                 ))}
               </div>
@@ -377,7 +397,7 @@ function BrandResult({ data, outcome, onOutcome }) {
 
         <aside className="rail">
           <section className="rail-block">
-            <h3 className="rail-title">证据链</h3>
+            <h3 className="rail-title">信息来源</h3>
             <SourceStatusList sourceStatus={data.sourceStatus} webSearch={data.webSearch} />
             <h4 className="rail-subtitle">
               媒体条目
@@ -462,7 +482,7 @@ function PotentialBrandRow({ item, onCheckBrand, outcome = null, index = 0 }) {
           )}
           <span className={`tier-pill ${tone}`}>{item.tier}</span>
           <button type="button" className="btn-text lead-cta" onClick={() => onCheckBrand(item.brand)}>
-            查它的赞助意愿
+            查看赞助意向
             <ArrowRightIcon size={13} />
           </button>
         </div>
@@ -508,27 +528,27 @@ function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
         <div className="banner banner-info">{REVIEW_SOURCE_HINT[data.reviewSource] || "品牌整理没有完整执行。"}</div>
       )}
       {data.analysisSource !== "model" && (
-        <div className="banner banner-info">模型分析暂时不可用，下面先列出候选品牌的近期动作。</div>
+        <div className="banner banner-info">分析暂时不可用，下面先列出候选品牌的近期动作。</div>
       )}
 
       <section className="summary">
         <div className="summary-stats">
           <div>
             <span className="stat-num">{data.itemCount}</span>
-            <span className="stat-label">扫描条目</span>
+            <span className="stat-label">收录动态</span>
           </div>
           <div>
             <span className="stat-num">{data.brandCount}</span>
-            <span className="stat-label">识别品牌</span>
+            <span className="stat-label">涉及品牌</span>
           </div>
           <div>
             <span className="stat-num">{main.length}</span>
-            <span className="stat-label">潜在品牌</span>
+            <span className="stat-label">候选品牌</span>
           </div>
         </div>
         <div className="summary-side">
           <TierBar results={results} />
-          <span className="meta-time">扫描时点：{formatUtc8(data.generatedAt)}</span>
+          <span className="meta-time">扫描时间：{formatUtc8(data.generatedAt)}</span>
         </div>
       </section>
 
@@ -557,7 +577,7 @@ function PotentialResult({ data, onCheckBrand, outcomes = {} }) {
         <details className="paused-group">
           <summary>
             <ChevronRightIcon />
-            另有 {paused.length} 个暂缓（非品牌方或信号不足）
+            另有 {paused.length} 个暂缓（非品牌方或无近期动作）
           </summary>
           <div className="lead-list">
             {paused.map((item, index) => (
@@ -640,7 +660,7 @@ function AccessModal({ value, onChange, onSubmit, error }) {
     <div className="gate-overlay">
       <div className="gate-modal" role="dialog" aria-modal="true" aria-labelledby="gate-title">
         <h2 id="gate-title">需要访问码</h2>
-        <p>这是内部邀请试用，请输入朋友给你的访问码。确认后会自动继续刚才的操作。</p>
+        <p>这是内部邀请试用，请输入邀请人提供的访问码。确认后自动继续刚才的操作。</p>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -671,17 +691,17 @@ function PotentialScanning({ onCancel }) {
       <div className="scan-progress" aria-hidden="true">
         <span />
       </div>
-      <span className="eyebrow">找潜在品牌</span>
-      <h2>正在扫描四个营销媒体</h2>
+      <span className="eyebrow">品牌雷达</span>
+      <h2>正在扫描最新品牌动态</h2>
       <ol className="scan-steps">
-        {["抓取品牌动作", "整理品牌", "分析潜在品牌"].map((step, index) => (
+        {["抓取最新动态", "筛选候选品牌", "评估赞助意向"].map((step, index) => (
           <li key={step}>
             {step}
             {index < 2 && <ArrowRightIcon size={12} />}
           </li>
         ))}
       </ol>
-      <p className="scan-note">预计约 30 秒，结果返回前可以取消。</p>
+      <p className="scan-note">预计约 30 秒完成，可随时取消。</p>
       <div className="scan-sources">
         {DATA_SOURCES.map((source) => (
           <span key={source}>{source}</span>
@@ -704,7 +724,9 @@ export default function App() {
   const [brandInput, setBrandInput] = useState("");
   const [brandResult, setBrandResult] = useState({ status: "idle" });
   const [potential, setPotential] = useState({ status: "idle" });
+  const [copyNotice, setCopyNotice] = useState("");
   const pendingRetry = useRef(null);
+  const noticeTimer = useRef(null);
   const authAttempted = useRef(false);
   const brandReq = useRef(null);
   const potentialReq = useRef(null);
@@ -806,6 +828,31 @@ export default function App() {
     if (potentialReq.current) potentialReq.current.abort();
   };
 
+  const copyInline = async (text) => {
+    if (!text) return;
+    if (window.getSelection?.().toString()) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      setCopyNotice("已复制");
+      window.clearTimeout(noticeTimer.current);
+      noticeTimer.current = window.setTimeout(() => setCopyNotice(""), 1400);
+    } catch {
+      setCopyNotice("");
+    }
+  };
+
   const recordOutcome = (brand, status, result) => {
     const name = String(brand || "").trim();
     const key = name.toLowerCase();
@@ -879,13 +926,13 @@ export default function App() {
 
           <main className="container home-main">
             <section className="home-query">
-              <span className="eyebrow">品牌赞助意愿查询</span>
+              <span className="eyebrow">品牌赞助意向查询</span>
               <h1>
-                这个品牌，
+                输入品牌名，
                 <br />
-                <span className="h1-line">现在想不想花钱赞助？</span>
+                <span className="h1-line">查它的赞助意向。</span>
               </h1>
-              <p className="home-sub">输入品牌名，查它最近 90 天的公开营销动作，拿到赞助意愿、切入角度和开场话术。</p>
+              <p className="home-sub">基于近 90 天公开营销动作，给出赞助意向评分、切入角度和开场话术。</p>
               <form
                 className="hero-search"
                 onSubmit={(event) => {
@@ -898,13 +945,13 @@ export default function App() {
                   ref={homeSearchRef}
                   value={brandInput}
                   onChange={(event) => setBrandInput(event.target.value)}
-                  placeholder="输入品牌名，例如：瑞幸"
+                  placeholder="输入品牌名，如：瑞幸"
                   maxLength={40}
                   aria-label="品牌名"
                 />
                 <kbd className="search-kbd" aria-hidden="true">/</kbd>
                 <button type="submit" className="btn-primary hero-cta" disabled={!brandInput.trim()}>
-                  查赞助意愿
+                  查询
                 </button>
               </form>
               <div className="hero-tries">
@@ -950,8 +997,8 @@ export default function App() {
 
               <div className="home-secondary">
                 <div className="secondary-copy">
-                  <span className="secondary-label">找潜在品牌</span>
-                  <p>扫描数英、广告门、SocialBeta、梅花网最近的品牌动作，整理候选品牌，按 优先联系 / 观察 / 暂缓 分档。</p>
+                  <span className="secondary-label">品牌雷达</span>
+                  <p>扫描数英、广告门、SocialBeta、梅花网的最新品牌动态，筛出值得联系的品牌并分档。</p>
                 </div>
                 <button type="button" className="btn-secondary" onClick={openPotential}>
                   {potential.status === "done" ? "查看上次扫描" : "开始扫描"}
@@ -961,19 +1008,19 @@ export default function App() {
             </section>
 
             <aside className="home-aside">
-              <h2 className="aside-title">一次查询会得到</h2>
+              <h2 className="aside-title">结果包含</h2>
               <dl className="aside-list">
                 <div>
-                  <dt>意愿评分</dt>
+                  <dt>赞助意向</dt>
                   <dd>1–10 分，按近 90 天公开营销动作打分；证据不足时不出分</dd>
                 </div>
                 <div>
-                  <dt>近期信号</dt>
+                  <dt>近期动作</dt>
                   <dd>具体动作、日期、来源与链接；站内与新闻条目已核验</dd>
                 </div>
                 <div>
                   <dt>判断依据</dt>
-                  <dd>营销重点、目标人群、时机窗口与风险</dd>
+                  <dd>营销重点、目标人群、接触时机与风险</dd>
                 </div>
                 <div>
                   <dt>开场话术</dt>
@@ -987,7 +1034,7 @@ export default function App() {
                   <b>SocialBeta · 数英 · Google 新闻 · 联网搜索</b>
                 </li>
                 <li>
-                  <span>找品牌</span>
+                  <span>品牌雷达</span>
                   <b>数英 · 广告门 · SocialBeta · 梅花网</b>
                 </li>
               </ul>
@@ -1013,7 +1060,7 @@ export default function App() {
               <img src="/logo-light.svg" alt="" />
               <span>赞助情报分析</span>
             </button>
-            <span className="topbar-context">{view === "potential" ? "找潜在品牌" : "查品牌"}</span>
+            <span className="topbar-context">{view === "potential" ? "品牌雷达" : "查品牌"}</span>
             {view === "brand" ? (
               <form
                 className="topbar-search"
@@ -1027,12 +1074,12 @@ export default function App() {
                   ref={brandSearchRef}
                   value={brandInput}
                   onChange={(event) => setBrandInput(event.target.value)}
-                  placeholder="输入品牌名，例如：瑞幸"
+                  placeholder="输入品牌名，如：瑞幸"
                   maxLength={40}
                   aria-label="品牌名"
                 />
                 <button type="submit" className="btn-primary btn-sm" disabled={!brandInput.trim() || isBrandLoading}>
-                  {isBrandLoading ? "查询中…" : "查赞助意愿"}
+                  {isBrandLoading ? "查询中…" : "查询"}
                 </button>
               </form>
             ) : (
@@ -1059,7 +1106,7 @@ export default function App() {
                 <>
                   <div className="loading-note">
                     <span className="spinner" aria-hidden="true" />
-                    正在查「{brandResult.brand}」：检索媒体条目，联网搜索近 90 天动作，再判断赞助意愿。约 10–25 秒。
+                    正在查询「{brandResult.brand}」，约 10–25 秒。
                     <button type="button" className="btn-text" onClick={cancelBrand}>
                       取消
                     </button>
@@ -1079,6 +1126,7 @@ export default function App() {
                   data={brandResult.data}
                   outcome={outcomes[String(brandResult.brand || "").trim().toLowerCase()]}
                   onOutcome={(status) => recordOutcome(brandResult.brand, status, brandResult.data.result)}
+                  onCopy={copyInline}
                 />
               )}
             </>
@@ -1102,6 +1150,11 @@ export default function App() {
         </main>
       </div>
       {modal}
+      {copyNotice && (
+        <div className="copy-toast" role="status">
+          {copyNotice}
+        </div>
+      )}
     </>
   );
 }

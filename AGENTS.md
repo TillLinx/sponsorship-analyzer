@@ -5,7 +5,7 @@
 Sponsorship intelligence tool for two lines only:
 
 1. **查品牌** — input one brand → judge its current sponsorship desire (1–10) from recent public marketing actions, with signals, judgment basis, approach and outreach scripts.
-2. **找潜在品牌** — pull the four marketing-press sources → extract brands and actions → rank and analyze which brands are potential sponsors (`优先联系 / 观察 / 暂缓`).
+2. **品牌雷达** — pull the four marketing-press sources → extract brands and actions → rank and analyze which brands are potential sponsors (`优先联系 / 观察 / 暂缓`).
 
 Design spec history: `docs/specs/2026-12-15-sponsor-lead-v1-design.md` (superseded product shape), `docs/DESIGN.md` (current UI contract).
 UI design contract: `docs/DESIGN.md`. Before any frontend change, read it together with the in-house design baseline `C:\Users\Admin\Documents\Personal-System\knowledge\ai\design-system.md` and taste ledger `C:\Users\Admin\Documents\Personal-System\knowledge\ai\design-taste.md`. Do not load external design skills such as `frontend-design`. Reference taste canvas: `taste/google-search` (Google search, dark) — read its `:root` values and header rules before UI work; borrow grammar, never copy its skin (`docs/DESIGN.md` stays the contract).
