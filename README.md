@@ -1,10 +1,9 @@
 # Sponsorship Analyzer
 
-赞助情报工具，三条线：
+赞助情报工具，只有两条线：
 
 1. **查品牌**：输入一个品牌名 → 联网检索最近 90 天公开动作 → 判断这个品牌当前的赞助意向（1–10），给出来源信号、判断依据、切入角度和开场话术。
 2. **品牌雷达**：拉取数英、广告门、SocialBeta、梅花网最近的品牌动作 → 自动整理品牌 → 分析哪些是值得联系的潜在赞助品牌（优先联系 / 观察 / 暂缓）。
-3. **IP 找品牌**：输入一段 IP 描述（类型、受众、时间、想要的合作形式）→ 拉取四源最新品牌动作并整理 → 匹配有近期营销动作且受众 / 品类契合的意向品牌（优先联系 / 观察 / 暂缓），给出 whyFit、切入角度与证据。
 
 前端是 React + Vite，后端是同一套 Node ESM handler，可部署为 Vercel Serverless Function 或 Cloudflare Pages Function（`functions/api` 适配层）；模型走阿里云百炼 OpenAI-compatible chat completions（Token Plan 端点，默认模型 DeepSeek-V4.1-Flash-1214）。
 
@@ -12,12 +11,11 @@
 
 ## Project Map
 
-- `sponsorship_analyzer.jsx`: main UI — three flows (查品牌 / 品牌雷达 / IP 找品牌), access-code gate, recent searches, local follow-up outcomes.
+- `sponsorship_analyzer.jsx`: main UI — two tabs (查品牌 / 品牌雷达), access-code gate, recent searches, local follow-up outcomes.
 - `src/main.jsx`: React entry.
 - `src/styles.css`: design tokens and full UI styles (dark graphite workspace, green accent, verdict colors).
 - `api/brand-intent.js` + `api/brandIntentCore.js`: line 1 — SocialBeta / 数英 site search + Google News RSS evidence (90-day items, original URL resolved), web search model call, signal verification (URL + content match, 90-day date window), evidence level from signals only, normalization.
 - `api/potential-brands.js` + `api/potentialBrandsCore.js` + `api/discoverBrandsCore.js`: line 2 — four-source list crawl with per-site structured parsers, brand review, candidate ranking (action weight + recency + brand-name merge + cross-source dedupe) and potential-sponsor analysis.
-- `api/ip-brands.js` + `api/ipBrandsCore.js` + `api/brandDiscovery.js`: line 3 — same discovery/review pipeline, top 20 candidate brands by activity, one model call matching them against the IP description with the same citation rules (`whyFit` + `angle`).
 - `api/model.js`: shared Bailian model caller with timeout, classified errors, optional web search.
 - `api/guard.js`: access code, per-IP rate limit, error body helper.
 - `api/env.js` + `functions/api/*` + `wrangler.toml`: Cloudflare Pages Functions adapter (maps `onRequest` to the Vercel-style handlers; env bindings via `readEnv`).
@@ -113,14 +111,6 @@ Response:
 
 Rules enforced server-side: source `ok` only when HTTP 200 and items > 0; `优先联系` without at least two valid cited evidence ids is downgraded to `观察`; non-brand entities (media, agencies, industry bodies — matched by a server-side name/suffix check in addition to the model rule) are forced to `暂缓` with `whyNow: "非品牌方"`; missing model output degrades to `观察` with an explicit reason.
 
-### POST /api/ip-brands
-
-Request: `{ "ip": "9 月杭州城市青年骑行节，约 3000 人，18–30 岁，想找冠名和现场展位" }` (2–600 chars).
-
-Flow: same four-source crawl + brand review as `/api/potential-brands` (`api/brandDiscovery.js`) → top 20 candidate brands by activity (up to 4 items each) → one model call that matches the candidates against the IP description: `tier` (`优先联系 / 观察 / 暂缓`), `category`, `whyFit` (why this brand may want this IP, ≤80 chars), `angle` (cooperation entry, ≤80 chars), `evidenceIds`. Same server-side rules: `优先联系` needs ≥2 valid cited evidence ids of that brand, non-brand entities forced to `暂缓` with `whyFit: "非品牌方"`, missing model output degrades to `观察`.
-
-Response: same envelope as `/api/potential-brands` plus `ip`, with each result carrying `whyFit` instead of `whyNow`.
-
 ## Local Follow-up Loop
 
 查品牌结果页的「跟进记录」（已联系 / 已回复 / 已合作 / 暂不联系）只写入浏览器 localStorage（`sponsorship-analyzer:outcomes`），记录当时评分与时间；首页显示汇总。数据不出本机，服务端无用户数据。
@@ -147,5 +137,5 @@ Same build output (`dist`) and the same handlers, wired through `functions/api/*
 
 - `npm test` passes (node --test).
 - `npm run build` passes.
-- If API changed: smoke `/api/brand-intent` (`{brand:"瑞幸"}` → score + signals + sourceStatus), `/api/potential-brands` (results non-empty, valid tiers) and `/api/ip-brands` (`{ip:"城市青年骑行节，18–30 岁，找冠名"}` → results non-empty, valid tiers).
+- If API changed: smoke `/api/brand-intent` (`{brand:"瑞幸"}` → score + signals + sourceStatus) and `/api/potential-brands` (results non-empty, valid tiers).
 - If UI changed: browser-check both tabs at 1440 / 1024 / 390, plus the 查品牌 flow and potential → "查看赞助意向" cross-link.
