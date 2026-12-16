@@ -251,14 +251,20 @@ export async function resolveGoogleNewsLink(link, options = {}) {
   }
 }
 
-export async function fetchGoogleNewsEvidence(brand, options = {}) {
+async function fetchGoogleNewsForQuery(query, options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const now = options.now instanceof Date ? options.now : new Date();
   const timeoutMs = options.timeoutMs || GOOGLE_NEWS_TIMEOUT_MS;
+  const limit = options.limit || MAX_GOOGLE_NEWS_ITEMS;
   const startedAt = Date.now();
   const deadline = startedAt + timeoutMs;
-  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(brand)}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`;
-  const baseStatus = { key: "googlenews", name: "Google 新闻", ok: false, itemCount: 0 };
+  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`;
+  const baseStatus = {
+    key: options.key || "googlenews",
+    name: options.name || "Google 新闻",
+    ok: false,
+    itemCount: 0,
+  };
   try {
     const response = await fetchWithDeadline(
       fetchImpl,
@@ -274,7 +280,7 @@ export async function fetchGoogleNewsEvidence(brand, options = {}) {
     );
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const xml = await response.text();
-    const candidates = parseGoogleNewsRss(xml, { now }).slice(0, MAX_GOOGLE_NEWS_ITEMS);
+    const candidates = parseGoogleNewsRss(xml, { now }).slice(0, limit);
     const resolved = await mapWithConcurrency(candidates, GOOGLE_NEWS_CONCURRENCY, async (item) => {
       const url = await resolveGoogleNewsLink(item.url, { fetchImpl, deadline });
       return url ? { ...item, url } : null;
@@ -303,6 +309,10 @@ export async function fetchGoogleNewsEvidence(brand, options = {}) {
       },
     };
   }
+}
+
+export async function fetchGoogleNewsEvidence(brand, options = {}) {
+  return fetchGoogleNewsForQuery(brand, options);
 }
 
 export async function searchBrandEvidence(brand, options = {}) {
@@ -359,8 +369,40 @@ export async function searchBrandEvidence(brand, options = {}) {
     fetchGoogleNewsEvidence(brand, { fetchImpl, now }),
   ]);
 
+  const cutoffText = formatDate(new Date(now.getTime() - 90 * 86400000));
+  const todayText = formatDate(now);
+  const withinWindow = (item) =>
+    !item.publishedAt || (item.publishedAt >= cutoffText && item.publishedAt <= todayText);
+
+  const digitalingResult = settled.find((result) => result.status.key === "digitaling");
+  if (digitalingResult && !digitalingResult.status.ok) {
+    const fallback = await fetchGoogleNewsForQuery(`site:digitaling.com ${brand}`, {
+      fetchImpl,
+      now,
+      timeoutMs: 5000,
+      limit: 6,
+      key: "digitaling",
+      name: "数英",
+    });
+    if (fallback.items.length > 0) {
+      digitalingResult.items = fallback.items.map((item) => ({
+        ...item,
+        sourceName: "数英",
+        sourceKey: "digitaling",
+      }));
+      digitalingResult.status = {
+        ...digitalingResult.status,
+        ok: true,
+        itemCount: digitalingResult.items.length,
+        error: undefined,
+        fallback: "google-news",
+      };
+    }
+  }
+
   const sourceStatus = [...settled.map((result) => result.status), googleNews.status];
-  const items = sortByDateDesc([...settled.flatMap((result) => result.items), ...googleNews.items]);
+  const siteItems = settled.flatMap((result) => result.items).filter(withinWindow);
+  const items = sortByDateDesc([...siteItems, ...googleNews.items]);
   return {
     items: items.slice(0, MAX_EVIDENCE_ITEMS),
     sourceStatus,

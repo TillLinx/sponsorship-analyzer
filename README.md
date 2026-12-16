@@ -5,7 +5,7 @@
 1. **查品牌**：输入一个品牌名 → 联网检索最近 90 天公开动作 → 判断这个品牌当前的赞助意向（1–10），给出来源信号、判断依据、切入角度和开场话术。
 2. **品牌雷达**：拉取数英、广告门、SocialBeta、梅花网最近的品牌动作 → 自动整理品牌 → 分析哪些是值得联系的潜在赞助品牌（优先联系 / 观察 / 暂缓）。
 
-前端是 React + Vite，后端是 Vercel Serverless Function（Node ESM），模型走阿里云百炼 OpenAI-compatible chat completions（Token Plan 端点，默认模型 DeepSeek-V4.1-Flash-1214）。
+前端是 React + Vite，后端是同一套 Node ESM handler，可部署为 Vercel Serverless Function 或 Cloudflare Pages Function（`functions/api` 适配层）；模型走阿里云百炼 OpenAI-compatible chat completions（Token Plan 端点，默认模型 DeepSeek-V4.1-Flash-1214）。
 
 界面契约：`docs/DESIGN.md`。旧版项目档案/评估流程的 spec 与 plan 保留在 `docs/specs/`、`docs/plans/` 作历史记录。
 
@@ -18,6 +18,7 @@
 - `api/potential-brands.js` + `api/potentialBrandsCore.js` + `api/discoverBrandsCore.js`: line 2 — four-source list crawl with per-site structured parsers, brand review, candidate ranking (action weight + recency + brand-name merge + cross-source dedupe) and potential-sponsor analysis.
 - `api/model.js`: shared Bailian model caller with timeout, classified errors, optional web search.
 - `api/guard.js`: access code, per-IP rate limit, error body helper.
+- `api/env.js` + `functions/api/*` + `wrangler.toml`: Cloudflare Pages Functions adapter (maps `onRequest` to the Vercel-style handlers; env bindings via `readEnv`).
 - `docs/DESIGN.md`: UI contract (two-line layout, palette, type scale, states).
 - `docs/specs/`, `docs/plans/`: historical design records.
 
@@ -54,7 +55,7 @@ Rate limit: 20 requests / minute / IP (in-memory per serverless instance).
 
 Request: `{ "brand": "瑞幸" }` (1–40 chars).
 
-Flow: parallel site search on SocialBeta (`/search/<brand>`) and 数英 (`/search?kw=<brand>`), plus Google News RSS for the brand (top 8 items within 90 days, each Google redirect link decoded to the original article URL); then one Bailian call with web search enabled (`enable_search: true`, `forced_search: true`, `freshness: 180`, `enable_thinking: false`; Bailian only accepts freshness 7/30/180/365, the prompt enforces the 90-day cutoff). Facts must come only from these sources; missing fields are `未查到`. Signal types: 代言 / 新品 / 联名 / campaign / 门店 / 出海 / 融资 / 人事 / 招聘 / 其他.
+Flow: parallel site search on SocialBeta (`/search/<brand>`) and 数英 (`/search?kw=<brand>`), plus Google News RSS for the brand (top 8 items within 90 days, each Google redirect link decoded to the original article URL); then one Bailian call with web search enabled (`enable_search: true`, `forced_search: true`, `freshness: 180`, `enable_thinking: false`; Bailian only accepts freshness 7/30/180/365, the prompt enforces the 90-day cutoff). Site evidence dated older than 90 days is dropped before the prompt and the rail. 数英 blocks Vercel's egress IPs (HTTP 403 on every path); when its site search fails, the server falls back to a Google News site query (`site:digitaling.com <brand>`, top 6 rows, same link decode) and marks the 数英 source `fallback: "google-news"`. Facts must come only from these sources; missing fields are `未查到`. Signal types: 代言 / 新品 / 联名 / campaign / 门店 / 出海 / 融资 / 人事 / 招聘 / 其他.
 
 Server-side post-rules: each signal is checked against the evidence URLs (site search and resolved Google News items); `verified: true` only when the URL matches a crawled item AND the signal content shares a non-stopword 2-gram with that item's title (source/date backfilled from the matched item). Signal dates must be valid YYYY-MM-DD inside the 90-day window — older signals are dropped, invalid/future dates cleared; placeholder not-found notes (未查到/暂无…) are dropped and never count as signals. `evidenceLevel` counts signals only: `充足` = ≥2 verified signals or ≥1 verified plus ≥2 unverified, `有限` = any other non-empty signal set, `不足` = 0 signals (site items alone never yield a score). When `不足`, `desireScore` is `null` and `desireLevel` is `不足` (no 1–10 score is issued), `approach` is empty and `outreach` is `null` (no generated pitch). The model returns `scoreBasis` (1-based indexes into `signals`) and the server caps the score by its length: 1 basis → max 8, 2 → max 9, 3+ → 10; missing or invalid `scoreBasis` falls back to all signals. When every basis signal has type `招聘`, the score is capped at 6 (recruiting is supporting evidence only). The prompt carries band anchors (high = multiple clear actions within 30 days; mid = sparse or weak actions; low = no verifiable actions) and asks for brand-side recruiting signals (非门店/非配送/非外包/非代理) with a URL. The `webSearch` object records that search was requested; Bailian's compatible-mode response carries no citation metadata, so search results cannot be independently verified.
 
@@ -116,11 +117,21 @@ Rules enforced server-side: source `ok` only when HTTP 200 and items > 0; `优�
 
 ## Deploy
 
+### Vercel
+
 Vercel settings: Framework `Vite`, Build Command `npm run build`, Output Directory `dist`; `api/*.js` maxDuration 60.
 
 1. Add or update environment variables in Vercel Project Settings (`BAILIAN_API_KEY`, `ACCESS_CODE`).
 2. Run `npm run build` locally before deploying.
 3. Deploy with `npx vercel --prod --yes`, or push to Git if connected.
+
+### Cloudflare Pages
+
+Same build output (`dist`) and the same handlers, wired through `functions/api/*` + `api/env.js` (`readEnv` prefers `process.env`, then the Pages binding env injected by the adapter). `wrangler.toml` sets `pages_build_output_dir = "dist"`.
+
+1. `npm run build`, then locally `npx wrangler pages dev dist` (bindings come from `.dev.vars`, e.g. `BAILIAN_API_KEY=...`, `ACCESS_CODE=...`).
+2. In the Cloudflare Pages project set `BAILIAN_API_KEY` and `ACCESS_CODE` (Settings → Environment variables).
+3. Deploy with `npx wrangler pages deploy dist --project-name sponsorship-analyzer` (needs `npx wrangler login` once), or connect the Git repo.
 
 ## Verification Checklist
 

@@ -162,6 +162,75 @@ test("searchBrandEvidence merges Google news items and reports the source", asyn
   assert.equal(result.sourceStatus.length, 3);
 });
 
+test("searchBrandEvidence falls back to a Google News site query when digitaling is blocked", async () => {
+  const siteRss = `<rss><channel>
+    <item><title>瑞幸联名新动作 - 数英 DIGITALING</title><link>https://news.google.com/rss/articles/SITE1?oc=5</link><pubDate>Mon, 14 Dec 2026 02:00:00 GMT</pubDate><source url="https://www.digitaling.com">数英 DIGITALING</source></item>
+  </channel></rss>`;
+  const fetchImpl = async (url) => {
+    if (url.includes("socialbeta.com/search")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          `<li><div class="tit"><a href="https://socialbeta.com/campaign/1">瑞幸新款上市</a></div><div class="date">今天</div></li>`,
+      };
+    }
+    if (url.includes("digitaling.com/search")) {
+      return { ok: false, status: 403, text: async () => "forbidden" };
+    }
+    if (url.includes("news.google.com/rss/search")) {
+      const isSiteQuery = url.includes("site%3Adigitaling.com");
+      return { ok: true, status: 200, text: async () => (isSiteQuery ? siteRss : "<rss><channel></channel></rss>") };
+    }
+    if (url.includes("/rss/articles/")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `<html data-n-a-sg="SIG" data-n-a-ts="1700000000"></html>`,
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => `[\\"garturlres\\",\\"https://www.digitaling.com/articles/9.html\\",1]`,
+    };
+  };
+  const result = await searchBrandEvidence("瑞幸", { fetchImpl, now: NOW });
+  const digitaling = result.sourceStatus.find((status) => status.key === "digitaling");
+  assert.equal(digitaling.ok, true);
+  assert.equal(digitaling.itemCount, 1);
+  assert.equal(digitaling.fallback, "google-news");
+  const item = result.items.find((entry) => entry.sourceKey === "digitaling");
+  assert.equal(item.url, "https://www.digitaling.com/articles/9.html");
+  assert.equal(item.sourceName, "数英");
+});
+
+test("searchBrandEvidence drops site evidence older than 90 days", async () => {
+  const fetchImpl = async (url) => {
+    if (url.includes("socialbeta.com/search")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          `<ul>
+            <li><div class="tit"><a href="https://socialbeta.com/campaign/1">瑞幸最近的新动作</a></div><div class="date">今天</div></li>
+            <li><div class="tit"><a href="https://socialbeta.com/campaign/2">瑞幸很久以前的旧动作</a></div><div class="date">2026-09-01</div></li>
+          </ul>`,
+      };
+    }
+    if (url.includes("digitaling.com/search")) {
+      return { ok: false, status: 403, text: async () => "forbidden" };
+    }
+    if (url.includes("news.google.com/rss/search")) {
+      return { ok: true, status: 200, text: async () => "<rss><channel></channel></rss>" };
+    }
+    throw new Error(`unexpected url ${url}`);
+  };
+  const result = await searchBrandEvidence("瑞幸", { fetchImpl, now: NOW });
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].url, "https://socialbeta.com/campaign/1");
+});
+
 test("brandIntentPrompt embeds brand, evidence and no-fabrication rules", () => {
   const prompt = brandIntentPrompt({
     brand: "瑞幸",

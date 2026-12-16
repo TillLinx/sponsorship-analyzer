@@ -1,3 +1,5 @@
+import { readEnv } from "./env.js";
+
 export class ModelError extends Error {
   constructor(code, message) {
     super(message);
@@ -8,9 +10,9 @@ export class ModelError extends Error {
 
 export function modelConfig() {
   return {
-    apiKey: process.env.BAILIAN_API_KEY,
-    baseUrl: (process.env.BAILIAN_BASE_URL || "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1").replace(/\/$/, ""),
-    model: process.env.BAILIAN_MODEL || "deepseek-v4.1-flash-1214",
+    apiKey: readEnv("BAILIAN_API_KEY"),
+    baseUrl: (readEnv("BAILIAN_BASE_URL") || "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1").replace(/\/$/, ""),
+    model: readEnv("BAILIAN_MODEL") || "deepseek-v4.1-flash-1214",
   };
 }
 

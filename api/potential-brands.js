@@ -1,4 +1,5 @@
 import { applyGuards, errorBody } from "./guard.js";
+import { readEnv } from "./env.js";
 import { callModel, extractJson, ModelError } from "./model.js";
 import { brandReviewPrompt, discoverBrandActions, normalizeBrandReview } from "./discoverBrandsCore.js";
 import { normalizePotentialBrands, pickCandidateBrands, potentialBrandsPrompt } from "./potentialBrandsCore.js";
@@ -18,7 +19,7 @@ export default async function handler(req, res) {
   let reviewSource = "none";
   const reviewedIds = new Set();
 
-  if (items.length > 0 && process.env.BAILIAN_API_KEY) {
+  if (items.length > 0 && readEnv("BAILIAN_API_KEY")) {
     const targets = items.slice(0, MAX_REVIEW_ITEMS);
     const chunks = [];
     for (let i = 0; i < targets.length; i += REVIEW_CHUNK_SIZE) {
@@ -64,7 +65,7 @@ export default async function handler(req, res) {
   let results = [];
   let analysisSource = "none";
 
-  if (candidates.length > 0 && process.env.BAILIAN_API_KEY) {
+  if (candidates.length > 0 && readEnv("BAILIAN_API_KEY")) {
     try {
       const content = await callModel({
         messages: [

@@ -1,3 +1,5 @@
+import { readEnv } from "./env.js";
+
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 20;
 const buckets = new Map();
@@ -7,7 +9,7 @@ export function errorBody(code, message) {
 }
 
 export function isAuthorized(req) {
-  const expected = process.env.ACCESS_CODE;
+  const expected = readEnv("ACCESS_CODE");
   if (!expected) return true;
   const raw = req.headers?.["x-access-code"];
   const got = Array.isArray(raw) ? raw[0] : raw;

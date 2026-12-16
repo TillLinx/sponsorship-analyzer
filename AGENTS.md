@@ -27,7 +27,7 @@ UI design contract: `docs/DESIGN.md`. Before any frontend change, read it togeth
 
 - Old product shape (project profile → 5-criteria assess → export report) is retired (git history `21a0a1b` and earlier).
 - Old RSS financing feeds: 36Kr feed is anti-bot dead; 虎嗅/钛媒体 RSS are alive but low-density and not wired into line 2.
-- Brand search evidence: SocialBeta site search + 数英 site search (数英 may return 403 from Vercel) + Google News RSS (query = brand, top 8 items within 90 days, two-step decode from the Google redirect link to the original article URL; failures only mark the source `ok: false` and never fail the request) + Bailian web search. Google News decoding depends on Google's internal batchexecute endpoint, so it can silently drop to fewer items — the source status shows the count.
+- Brand search evidence: SocialBeta site search + 数英 site search + Google News RSS (query = brand, top 8 items within 90 days, two-step decode from the Google redirect link to the original article URL; failures only mark the source `ok: false` and never fail the request) + Bailian web search. Site evidence older than 90 days is dropped before it reaches the prompt or the rail. 数英 blocks Vercel's egress IPs at the domain level (HTTP 403 on every path, header changes don't help), so when its site search fails the server falls back to a Google News site query (`site:digitaling.com <brand>`, top 6 rows, same decode) and reports `fallback: "google-news"` on the 数英 source status. Google News decoding depends on Google's internal batchexecute endpoint, so it can silently drop to fewer items — the source status shows the count.
 - List-source parsing is per-site (no proximity date guessing): 数英 `h3` link + `label.v_m` date; SocialBeta `div.tit` + `div.date` with `div.hdtitle` day-header fallback; 广告门 `div.article_1` cards (`article_2_p` title + `article_1_fu` date); 梅花网 embedded `__NEXT_DATA__` (`homeStore.shotsData.list`, `gmtPublishStr`).
 - P2 probe results (2026-12-16): Google News RSS works from Vercel (RSS 200 in ~0.6s, 2-step link decode resolved the original host) and is now wired as the third brand-evidence source; 梅花网 search page returns 200 but results are client-rendered (empty SSR state, needs API reverse-engineering); 广告门 `/search/?kw=` returns 404 on GET; job boards: BOSS/猎聘/51job return JS shells (0 hits), 智联 SSR readable but noise is third-party delivery/outsourced posts, 职友集 SSR readable (company pages) — recruitment signals currently ride on model web search only, with type `招聘` capped as supporting evidence.
 - Mainland-China domain reachability is deliberately not handled (user decision 2026-12-15).
@@ -40,7 +40,7 @@ UI design contract: `docs/DESIGN.md`. Before any frontend change, read it togeth
 
 ## Conventions
 
-- Node ESM (`"type": "module"` in package.json). API files are Vercel serverless handlers (default export `handler(req, res)`).
-- `api/*Core.js` = pure/testable logic; `api/<name>.js` = thin handler + model call.
-- Keep secrets in `.env.local` / Vercel env; never commit `BAILIAN_API_KEY`.
+- Node ESM (`"type": "module"`). API files are Vercel serverless handlers (default export `handler(req, res)`); the same handlers run on Cloudflare Pages through `functions/api/*` (`_adapter.js` maps the Pages `onRequest` context to `req`/`res` and injects env). Read env through `api/env.js` `readEnv(name)`, never `process.env` directly.
+- `api/*Core.js` = pure/testable logic; `api/<name>.js` = thin handler + model call. `functions/api/*` = Cloudflare Pages adapters only.
+- Keep secrets in `.env.local` / `.dev.vars` / Vercel or Cloudflare env; never commit `BAILIAN_API_KEY`.
 - Git commits: repo has no configured identity — use `git -c user.name="TillLinx" -c user.email="TillLinx@users.noreply.github.com" commit ...`. Never write git config.
