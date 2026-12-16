@@ -8,12 +8,17 @@ export function errorBody(code, message) {
   return { error: { code, message } };
 }
 
+export function normalizeAccessCode(value) {
+  return String(value ?? "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+}
+
 export function isAuthorized(req) {
   const expected = readEnv("ACCESS_CODE");
   if (!expected) return true;
   const raw = req.headers?.["x-access-code"];
   const got = Array.isArray(raw) ? raw[0] : raw;
-  return typeof got === "string" && got === expected;
+  if (typeof got !== "string") return false;
+  return normalizeAccessCode(got) === normalizeAccessCode(expected);
 }
 
 export function getClientIp(req) {

@@ -709,6 +709,9 @@ function AccessModal({ value, onChange, onSubmit, error }) {
             onChange={(event) => onChange(event.target.value)}
             placeholder="输入访问码"
             aria-label="访问码"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
             autoFocus
           />
           <button type="submit" className="btn-primary">
@@ -919,7 +922,7 @@ export default function App() {
   };
 
   const submitAccess = () => {
-    const code = accessInput.trim();
+    const code = accessInput.normalize("NFKC").replace(/\s+/g, "");
     if (!code) return;
     authAttempted.current = true;
     writeStorage(ACCESS_KEY, code);

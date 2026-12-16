@@ -53,6 +53,14 @@ test("isAuthorized checks x-access-code when configured", () => {
   assert.equal(isAuthorized({ headers: { "x-access-code": ["secret"] } }), true);
 });
 
+test("isAuthorized accepts case, whitespace and full-width variants of the code", () => {
+  process.env.ACCESS_CODE = "spz-3vv7ir";
+  assert.equal(isAuthorized({ headers: { "x-access-code": "SPZ-3VV7IR" } }), true);
+  assert.equal(isAuthorized({ headers: { "x-access-code": "  spz-3vv7ir  " } }), true);
+  assert.equal(isAuthorized({ headers: { "x-access-code": "ｓｐｚ－３ｖｖ７ｉｒ" } }), true);
+  assert.equal(isAuthorized({ headers: { "x-access-code": "spz-3vv7i" } }), false);
+});
+
 test("applyGuards rejects wrong code with 401", () => {
   process.env.ACCESS_CODE = "secret";
   const res = fakeRes();
