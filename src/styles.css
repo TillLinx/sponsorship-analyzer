@@ -165,6 +165,9 @@ p {
 }
 
 .btn-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -182,6 +185,10 @@ p {
 .search-icon {
   flex: none;
   color: var(--mut);
+}
+
+.ui-icon {
+  flex: none;
 }
 
 /* ============ topbar ============ */
@@ -242,6 +249,9 @@ p {
 }
 
 .topbar-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
   padding: 0;
   border: 0;
@@ -978,6 +988,9 @@ p {
 }
 
 .signal-meta a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--ink-2);
   text-decoration: none;
 }
@@ -1577,14 +1590,13 @@ p {
   display: none;
 }
 
-.paused-group summary::before {
-  content: "▸";
-  font-size: 11px;
+.paused-group summary svg {
+  flex: none;
   color: var(--mut);
   transition: transform 0.15s ease;
 }
 
-.paused-group[open] summary::before {
+.paused-group[open] summary svg {
   transform: rotate(90deg);
 }
 
@@ -1760,10 +1772,13 @@ p {
   align-items: center;
 }
 
-.scan-steps li + li::before {
-  content: "→";
-  margin: 0 12px;
+.scan-steps li svg {
+  margin-left: 12px;
   color: var(--mut);
+}
+
+.scan-steps li + li {
+  margin-left: 12px;
 }
 
 .scan-note {
@@ -2076,7 +2091,7 @@ p {
   .copy-btn,
   .outcome-btn,
   .paused-group summary,
-  .paused-group summary::before,
+  .paused-group summary svg,
   .try-chip,
   .btn-primary,
   .btn-secondary,

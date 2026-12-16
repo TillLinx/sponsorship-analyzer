@@ -132,6 +132,38 @@ function SearchIcon() {
   );
 }
 
+function ArrowRightIcon({ size = 14 }) {
+  return (
+    <svg className="ui-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+function ArrowLeftIcon({ size = 14 }) {
+  return (
+    <svg className="ui-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19 12H5M11 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+function ArrowUpRightIcon({ size = 12 }) {
+  return (
+    <svg className="ui-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 17 17 7M9 7h8v8" />
+    </svg>
+  );
+}
+
+function ChevronRightIcon({ size = 12 }) {
+  return (
+    <svg className="ui-icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
 function ScoreScale({ value, tone }) {
   return (
     <div className="scale">
@@ -237,7 +269,8 @@ function SignalList({ signals }) {
               <span className={signal.verified ? "verify is-ok" : "verify"}>{signal.verified ? "已核验" : "未核验"}</span>
               {signal.url && (
                 <a href={safeHref(signal.url)} target="_blank" rel="noreferrer">
-                  来源 ↗
+                  来源
+                  <ArrowUpRightIcon />
                 </a>
               )}
             </p>
@@ -465,7 +498,8 @@ function PotentialBrandRow({ item, onCheckBrand, outcome = null, index = 0 }) {
           )}
           <span className={`tier-pill ${tone}`}>{item.tier}</span>
           <button type="button" className="btn-text lead-cta" onClick={() => onCheckBrand(item.brand)}>
-            查它的赞助意愿 →
+            查它的赞助意愿
+            <ArrowRightIcon size={13} />
           </button>
         </div>
       </div>
@@ -567,7 +601,10 @@ function PotentialResult({ data, onCheckBrand, outcomes = {}, onCopy, copiedKey 
 
       {paused.length > 0 && (
         <details className="paused-group">
-          <summary>另有 {paused.length} 个暂缓（非品牌方或信号不足）</summary>
+          <summary>
+            <ChevronRightIcon />
+            另有 {paused.length} 个暂缓（非品牌方或信号不足）
+          </summary>
           <div className="lead-list">
             {paused.map((item, index) => (
               <PotentialBrandRow
@@ -683,9 +720,12 @@ function PotentialScanning({ onCancel }) {
       <span className="eyebrow">找潜在品牌</span>
       <h2>正在扫描四个营销媒体</h2>
       <ol className="scan-steps">
-        <li>抓取品牌动作</li>
-        <li>整理品牌</li>
-        <li>分析潜在品牌</li>
+        {["抓取品牌动作", "整理品牌", "分析潜在品牌"].map((step, index) => (
+          <li key={step}>
+            {step}
+            {index < 2 && <ArrowRightIcon size={12} />}
+          </li>
+        ))}
       </ol>
       <p className="scan-note">预计约 30 秒，结果返回前可以取消。</p>
       <div className="scan-sources">
@@ -957,7 +997,8 @@ export default function App() {
               </div>
               {brandResult.status === "done" && (
                 <button type="button" className="hero-recall" onClick={() => setView("brand")}>
-                  上次查询：{brandResult.brand} · 查看结果 →
+                  上次查询：{brandResult.brand} · 查看结果
+                  <ArrowRightIcon size={13} />
                 </button>
               )}
 
@@ -984,7 +1025,7 @@ export default function App() {
                 </div>
                 <button type="button" className="btn-secondary" onClick={openPotential}>
                   {potential.status === "done" ? "查看上次扫描" : "开始扫描"}
-                  <span aria-hidden="true">→</span>
+                  <ArrowRightIcon />
                 </button>
               </div>
             </section>
@@ -1075,7 +1116,8 @@ export default function App() {
               </button>
             )}
             <button type="button" className="topbar-home" onClick={goHome}>
-              ← 返回首页
+              <ArrowLeftIcon size={13} />
+              返回首页
             </button>
           </div>
         </header>
